@@ -1,6 +1,6 @@
 # CheckYourSpam Email Analyzer (`checkyourspam.online`)
 
-An open-source, self-hosted, **free, non-commercial** email scam & phishing analyzer. Anyone can forward a suspicious email (regular forward, or **as an `.eml` attachment** for full original header checks) to **`check@checkyourspam.online`** and receive a dual-audience, light-theme safety report in their inbox:
+A source-available, self-hosted, **free, non-commercial** email scam & phishing analyzer. Anyone can forward a suspicious email (regular forward, or **as an `.eml` attachment** for full original header checks) to **`check@checkyourspam.online`** and receive a dual-audience, light-theme safety report in their inbox:
 
 - **Non-technical summary (top half):** Clear verdict (`Low Risk`, `Caution`, or `High Risk`), score (`0–100`), plain-English explanation, action checklist, and safe sandboxed link screenshots. Automatically replies in the language of the submitted email.
 - **Technical forensics (bottom half):** SPF/DKIM/DMARC/ARC results, defanged redirect chains, RDAP/DNS/TLS metadata, OSINT threat-feed hits, static attachment triage (magic bytes, macros, PDF URLs, SHA-256), Unicode/homoglyph and form-exfiltration findings, copy-paste IOCs, plus an attached `analysis-report.json`.
@@ -26,7 +26,7 @@ Sender -> check@checkyourspam.online
 
 ## What Happens in the Background (Auditable Pipeline)
 
-Every stage below is open source so users can verify exactly how submitted emails are handled:
+Every stage below is publicly readable so users can verify exactly how submitted emails are handled:
 
 | Stage | Source Files | What It Does |
 | :--- | :--- | :--- |
@@ -90,45 +90,8 @@ All external services used in this stack permit free public non-commercial use:
 ├── docker-compose.yml      # 5-service stack with log rotation & health checks
 ├── Dockerfile              # API & worker container image
 ├── .env.example            # Template environment configuration (never commit .env)
-└── LICENSE                 # MIT License
+└── LICENSE                 # PolyForm Noncommercial License 1.0.0
 ```
-
----
-
-## Self-Hosting Quick Start (Ubuntu 24.04)
-
-1. **Copy this repository to `/opt/email-checker` and bootstrap the host:**
-   ```bash
-   sudo bash /opt/email-checker/scripts/setup-ubuntu.sh
-   ```
-   Installs Docker, enables UFW (SSH only), `fail2ban`, `unattended-upgrades`, and prepares `/opt/email-checker/data` owned by UID `1000:1000`.
-
-2. **Create `.env` and restrict permissions:**
-   ```bash
-   cd /opt/email-checker
-   cp .env.example .env
-   chmod 600 .env
-   openssl rand -hex 32   # generate RENDERER_TOKEN (and WEBHOOK_SECRET)
-   nano .env
-   ```
-   Configure `CLOUDFLARE_TUNNEL_TOKEN`, `WEBHOOK_SECRET`, `RENDERER_TOKEN`, `RESEND_API_KEY`, `GOOGLE_SAFE_BROWSING_KEY`, `ABUSEIPDB_API_KEY`, and `GEMINI_API_KEY`.
-
-3. **Start all 5 containers:**
-   ```bash
-   docker compose up -d --build
-   docker compose ps
-   ```
-
-4. **Verify health and run tests:**
-   ```bash
-   docker compose exec api python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8000/health').read().decode())"
-   docker compose exec api pytest -v
-   ```
-
-5. **Follow live logs** (routine `GET /health` probes are filtered out):
-   ```bash
-   docker compose logs -f api worker renderer cloudflared
-   ```
 
 ---
 
@@ -148,4 +111,6 @@ docker compose exec api pytest -v
 
 ## License
 
-Released under the [MIT License](LICENSE).
+Licensed for **non-commercial use only** under the [PolyForm Noncommercial License 1.0.0](LICENSE) (`PolyForm-Noncommercial-1.0.0`). Commercial use requires separate permission from the author.
+
+Required Notice: Copyright 2026 Peter Stewart (https://checkyourspam.online)
