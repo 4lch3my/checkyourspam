@@ -86,6 +86,22 @@ class Settings(BaseSettings):
     discord_quota_warn_percent: int = Field(default=80)
     discord_summary_hour_utc: int = Field(default=8)
 
+    # Public Web Link Checker (CheckYourLink)
+    link_check_enabled: bool = Field(default=True)
+    link_check_allowed_origins: str = Field(
+        default="https://checkyourspam.online"
+    )
+    link_check_max_per_ip_per_day: int = Field(default=15)
+    link_check_max_global_per_day: int = Field(default=250)
+    link_check_result_ttl_seconds: int = Field(default=600)
+    link_check_cache_ttl_seconds: int = Field(default=1800)
+    turnstile_site_key: str = Field(default="")
+    turnstile_secret_key: str = Field(default="")
+
+    @property
+    def link_check_cors_origins(self) -> list[str]:
+        return [o.strip() for o in self.link_check_allowed_origins.split(",") if o.strip()]
+
     @property
     def max_email_size_bytes(self) -> int:
         return self.max_email_size_mb * 1024 * 1024

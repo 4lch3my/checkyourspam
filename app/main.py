@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import asyncio
+import json
 import logging
+import re
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -8,23 +11,29 @@ from email import message_from_bytes, policy
 from pathlib import Path
 from typing import AsyncIterator
 
+import httpx
 from arq import create_pool
 from arq.connections import ArqRedis, RedisSettings
 from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 from app.config import get_settings
+from app.models import LinkCheckRequest
 from app.reporting.discord_notifier import notify_quota_alert
 from app.security import (
+    CONTROL_CHARS_RE,
     check_submitter_authentication,
     hash_identifier,
     is_loop_or_auto_email,
+    validate_url_ssrf,
     verify_webhook_signature,
 )
 from app.storage import Storage
 
 LANDING_HTML_PATH = Path(__file__).parent / "templates" / "landing.html"
 _stats_cache: dict[str, object] = {"ts": 0.0, "data": None}
+_link_stats_cache: dict[str, object] = {"ts": 0.0, "data": None}
 
 settings = get_settings()
 
@@ -75,6 +84,75 @@ app = FastAPI(
     redoc_url=None,
 )
 
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.link_check_cors_origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type"],
+)
+
+_JOB_ID_RE = re.compile(r"^[a-f0-9]{32}$")
+_TURNSTILE_VERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
+
+
+def _normalize_submitted_url(raw: str) -> str:
+    cleaned = CONTROL_CHARS_RE.sub("", (raw or "").strip())
+    if not cleaned:
+        return ""
+    if "://" not in cleaned:
+        cleaned = f"https://{cleaned}"
+    return cleaned
+
+
+def _extract_client_ip(request: Request) -> str:
+    cf_ip = (request.headers.get("cf-connecting-ip") or "").strip()
+    if cf_ip:
+        return cf_ip
+    xff = (request.headers.get("x-forwarded-for") or "").strip()
+    if xff:
+        return xff.split(",")[0].strip()
+    if request.client and request.client.host:
+        return request.client.host
+    return "unknown"
+
+
+def _turnstile_is_enabled() -> bool:
+    return bool(settings.turnstile_site_key.strip() and settings.turnstile_secret_key.strip())
+
+
+async def _verify_turnstile(token: str, remote_ip: str, secret: str) -> bool:
+    if not token or not secret:
+        return False
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            resp = await client.post(
+                _TURNSTILE_VERIFY_URL,
+                data={
+                    "secret": secret,
+                    "response": token,
+                    "remoteip": remote_ip,
+                },
+            )
+            if resp.status_code != 200:
+                logger.warning("Turnstile verify returned HTTP %d", resp.status_code)
+                return False
+            data = resp.json()
+            return bool(data.get("success"))
+    except Exception as exc:
+        logger.warning("Turnstile verify failed: %s", type(exc).__name__)
+        return False
+
+
+def _ssrf_error_message(reason: str) -> str:
+    if reason.startswith("disallowed_scheme"):
+        return "Only http:// and https:// web links can be checked."
+    if reason in {"blocked_hostname", "blocked_private_ip"} or reason.startswith("blocked_resolved_ip"):
+        return "Private, local, or internal network addresses cannot be scanned."
+    if reason in {"dns_resolution_failed", "no_dns_records"}:
+        return "Could not resolve that domain name — double-check the URL for typos."
+    return "Please enter a valid web address (for example, https://example.com)."
+
 
 FAVICON_SVG = (
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
@@ -122,6 +200,177 @@ async def public_stats(request: Request) -> JSONResponse:
 @app.get("/health")
 async def health() -> dict[str, str]:
     return {"status": "ok", "service": "email-analyzer-api"}
+
+
+@app.get("/api/link-check/config")
+async def link_check_config() -> JSONResponse:
+    turnstile_on = _turnstile_is_enabled()
+    return JSONResponse(
+        content={
+            "enabled": settings.link_check_enabled,
+            "turnstile_enabled": turnstile_on,
+            "turnstile_site_key": settings.turnstile_site_key.strip() if turnstile_on else "",
+            "max_per_ip_per_day": settings.link_check_max_per_ip_per_day,
+            "max_global_per_day": settings.link_check_max_global_per_day,
+        },
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@app.get("/api/link-check/stats")
+async def link_check_stats(request: Request) -> JSONResponse:
+    now = time.monotonic()
+    cached_ts = float(_link_stats_cache.get("ts") or 0.0)
+    cached_data = _link_stats_cache.get("data")
+    if cached_data is not None and (now - cached_ts) < 30.0:
+        return JSONResponse(content=cached_data, headers={"Cache-Control": "no-store"})
+
+    storage: Storage = request.app.state.storage
+    stats = await storage.get_link_public_stats()
+    _link_stats_cache["ts"] = now
+    _link_stats_cache["data"] = stats
+    return JSONResponse(content=stats, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/link-check")
+async def submit_link_check(payload: LinkCheckRequest, request: Request) -> JSONResponse:
+    if not settings.link_check_enabled:
+        return JSONResponse(
+            status_code=503,
+            content={"status": "disabled", "error": "Link checking is temporarily unavailable."},
+        )
+
+    normalized_url = _normalize_submitted_url(payload.url)
+    if not normalized_url or len(normalized_url) > 2048:
+        return JSONResponse(
+            status_code=400,
+            content={"status": "invalid", "error": "Please enter a valid web address."},
+        )
+
+    ok, _ips, reason = await asyncio.to_thread(validate_url_ssrf, normalized_url)
+    if not ok:
+        return JSONResponse(
+            status_code=400,
+            content={"status": "invalid", "error": _ssrf_error_message(reason)},
+        )
+
+    client_ip = _extract_client_ip(request)
+    if _turnstile_is_enabled():
+        verified = await _verify_turnstile(
+            payload.turnstile_token.strip(),
+            client_ip,
+            settings.turnstile_secret_key.strip(),
+        )
+        if not verified:
+            return JSONResponse(
+                status_code=403,
+                content={
+                    "status": "forbidden",
+                    "error": "Bot verification failed. Please complete the check and try again.",
+                },
+            )
+
+    storage: Storage = request.app.state.storage
+    ip_hash = hash_identifier(client_ip)
+    allowed, quota_reason = await storage.check_and_increment_link_quota(
+        ip_hash=ip_hash,
+        max_per_ip=settings.link_check_max_per_ip_per_day,
+        max_global=settings.link_check_max_global_per_day,
+    )
+    today_utc = Storage._today_utc()
+    if not allowed:
+        logger.info("Link check rate limited (reason=%s ip_hash=%s)", quota_reason, ip_hash[:12])
+        if quota_reason == "link_global_daily_quota_exceeded":
+            if await storage.mark_alert_sent_once(f"discord:link_quota:global:100:{today_utc}"):
+                await notify_quota_alert(
+                    "global_limit",
+                    settings.link_check_max_global_per_day,
+                    settings.link_check_max_global_per_day,
+                    settings,
+                )
+            msg = "Daily global link-check capacity has been reached. Please try again tomorrow (00:00 UTC)."
+        else:
+            msg = f"You have reached today's limit of {settings.link_check_max_per_ip_per_day} link checks. Please try again tomorrow (00:00 UTC)."
+        return JSONResponse(
+            status_code=429,
+            content={"status": "rate_limited", "error": msg},
+        )
+
+    redis_pool: ArqRedis = request.app.state.redis
+    cache_key = f"linkcache:{hash_identifier(normalized_url)}"
+    cached_raw = await redis_pool.get(cache_key)
+    if cached_raw:
+        if isinstance(cached_raw, (bytes, bytearray)):
+            cached_raw = cached_raw.decode("utf-8")
+        try:
+            cached_report = json.loads(cached_raw)
+            cached_report["cached"] = True
+            return JSONResponse(
+                status_code=200,
+                content={
+                    "status": "completed",
+                    "job_id": cached_report.get("job_id", ""),
+                    "cached": True,
+                    "report": cached_report,
+                },
+                headers={"Cache-Control": "no-store"},
+            )
+        except Exception:
+            logger.warning("Failed to decode cached link report; running fresh scan.")
+
+    job_id = uuid.uuid4().hex
+    initial_state = {
+        "status": "queued",
+        "stage": "queued",
+        "stage_label": "Queued for analysis...",
+    }
+    await redis_pool.set(
+        f"linkjob:{job_id}",
+        json.dumps(initial_state),
+        ex=settings.link_check_result_ttl_seconds,
+    )
+    await storage.log_link_job(job_id=job_id, ip_hash=ip_hash, status="queued")
+
+    await redis_pool.enqueue_job(
+        "analyze_link",
+        job_id,
+        normalized_url,
+        ip_hash,
+        _job_id=job_id,
+    )
+    logger.info("Queued link job=%s ip_hash=%s", job_id, ip_hash[:12])
+    return JSONResponse(
+        status_code=202,
+        content={"status": "queued", "job_id": job_id},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@app.get("/api/link-check/{job_id}")
+async def get_link_check_status(job_id: str, request: Request) -> JSONResponse:
+    if not _JOB_ID_RE.match(job_id):
+        return JSONResponse(
+            status_code=400,
+            content={"status": "invalid", "error": "Invalid job ID."},
+        )
+
+    redis_pool: ArqRedis = request.app.state.redis
+    raw_state = await redis_pool.get(f"linkjob:{job_id}")
+    if not raw_state:
+        return JSONResponse(
+            status_code=404,
+            content={"status": "not_found", "error": "Report expired or not found."},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    if isinstance(raw_state, (bytes, bytearray)):
+        raw_state = raw_state.decode("utf-8")
+
+    return JSONResponse(
+        status_code=200,
+        content=json.loads(raw_state),
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @app.post("/webhook/email")

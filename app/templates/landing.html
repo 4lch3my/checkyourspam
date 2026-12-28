@@ -338,7 +338,10 @@
         <!-- Top Hero Bar (peter-stewart.com/projects/ placement) -->
         <section class="mb-10 flex flex-col sm:flex-row sm:items-end justify-between gap-6">
             <div>
-                <h1 class="text-3xl sm:text-4xl font-light tracking-tight text-zinc-100 mb-2">checkyourspam</h1>
+                <div class="flex flex-wrap items-center gap-3 mb-2">
+                    <h1 class="text-3xl sm:text-4xl font-light tracking-tight text-zinc-100">checkyourspam</h1>
+                    <span class="text-[10px] font-mono uppercase tracking-wider text-zinc-400 border border-white/[0.08] rounded px-2 py-0.5 bg-white/[0.02]">beta</span>
+                </div>
                 <p class="font-mono text-[13px] text-zinc-500">
                     forward a suspicious email. get a sandboxed verdict in minutes.
                 </p>
@@ -472,22 +475,31 @@
             </div>
         </section>
 
-        <!-- Layer 2: How to Forward from Your Email App -->
-        <section class="max-w-4xl mx-auto mb-6">
-            <div class="frosted-panel rounded-xl p-5 sm:p-6">
-                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+        <!-- Layer 2: Collapsible Tile — How to Forward from Your Email App -->
+        <section class="max-w-4xl mx-auto mb-4">
+            <div class="frosted-panel rounded-xl overflow-hidden">
+                <button id="forwardToggle" type="button" aria-expanded="false" aria-controls="forwardBody" class="w-full px-5 sm:px-6 py-3.5 flex items-center justify-between gap-4 text-left hover:bg-white/[0.02] transition-colors focus:outline-none">
                     <div>
-                        <h3 class="text-[15px] sm:text-[16px] font-medium text-zinc-100">How to forward from your email app</h3>
-                        <p class="text-[12.5px] font-light text-zinc-400 mt-0.5">Regular Forward works fine &mdash; forwarding as an attachment just lets us verify the original sender even more deeply.</p>
+                        <div class="text-[14.5px] sm:text-[15px] font-medium text-zinc-100">How to forward from your email app</div>
+                        <div class="font-mono text-[11px] text-zinc-400 mt-0.5">Gmail, Outlook &amp; Apple Mail &mdash; regular Forward or as attachment</div>
                     </div>
-                    <div class="flex flex-wrap items-center gap-1.5 shrink-0 font-mono text-[11px]">
-                        <button type="button" class="guide-tab active rounded px-2.5 py-1" data-tab="gmail">Gmail</button>
-                        <button type="button" class="guide-tab rounded px-2.5 py-1" data-tab="outlook">Outlook</button>
-                        <button type="button" class="guide-tab rounded px-2.5 py-1" data-tab="apple">Apple Mail</button>
+                    <div class="flex items-center gap-2.5 shrink-0">
+                        <span class="hidden sm:inline-block text-[10px] font-mono text-zinc-400 border border-white/[0.1] rounded px-2 py-0.5">Guide</span>
+                        <span id="forwardChevron" class="chevron text-zinc-400 text-base leading-none">&#9662;</span>
                     </div>
-                </div>
+                </button>
 
-                <div class="guide-panels-stack">
+                <div id="forwardBody" class="checks-body px-5 sm:px-6 pb-5 pt-4 border-t border-white/[0.06]">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+                        <p class="text-[12.5px] font-light text-zinc-400">Regular Forward works fine &mdash; forwarding as an attachment just lets us verify the original sender even more deeply.</p>
+                        <div class="flex flex-wrap items-center gap-1.5 shrink-0 font-mono text-[11px]">
+                            <button type="button" class="guide-tab active rounded px-2.5 py-1" data-tab="gmail">Gmail</button>
+                            <button type="button" class="guide-tab rounded px-2.5 py-1" data-tab="outlook">Outlook</button>
+                            <button type="button" class="guide-tab rounded px-2.5 py-1" data-tab="apple">Apple Mail</button>
+                        </div>
+                    </div>
+
+                    <div class="guide-panels-stack">
                     <!-- Tab 1: Gmail (Verified REAL behavior: Inbox list checkbox + top toolbar ⋮ -> Forward as attachment) -->
                     <div id="tab-gmail" class="guide-panel active">
                         <div class="h-full flex flex-col rounded-lg bg-[#0a0b0f] border border-white/[0.08] overflow-hidden">
@@ -858,6 +870,15 @@
             </div>
         </section>
 
+        <!-- Companion Tool Pill: CheckYourLink -->
+        <div class="pt-7 text-center">
+            <a href="https://peter-stewart.com/projects/CheckYourLink.html" target="_blank" rel="noopener noreferrer" class="ext-link inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/[0.04] hover:bg-white/[0.08] border border-emerald-400/25 hover:border-emerald-400/50 text-[12px] font-mono text-zinc-200 hover:text-white shadow-[0_0_20px_rgba(16,185,129,0.16)] hover:shadow-[0_0_26px_rgba(16,185,129,0.28)] transition-all duration-300">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)] shrink-0"></span>
+                <span>Got a suspicious link instead? Check it at <strong class="font-medium text-emerald-300">CheckYourLink</strong></span>
+                <span class="ext-arrow text-emerald-300/80">&nearr;</span>
+            </a>
+        </div>
+
     </main>
 
     <!-- Exact Footer + Privacy Button (kept at original 10.5px mono) -->
@@ -1098,6 +1119,15 @@
                 const target = document.getElementById('tab-' + btn.getAttribute('data-tab'));
                 if (target) target.classList.add('active');
             });
+        });
+
+        const forwardToggle = document.getElementById('forwardToggle');
+        const forwardBody = document.getElementById('forwardBody');
+        const forwardChevron = document.getElementById('forwardChevron');
+        forwardToggle.addEventListener('click', () => {
+            const isOpen = forwardBody.classList.toggle('open');
+            forwardChevron.classList.toggle('rotated', isOpen);
+            forwardToggle.setAttribute('aria-expanded', String(isOpen));
         });
 
         const checksToggle = document.getElementById('checksToggle');

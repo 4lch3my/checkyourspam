@@ -54,6 +54,16 @@ class Storage:
                 status TEXT NOT NULL,
                 processing_ms INTEGER DEFAULT 0
             );
+
+            CREATE TABLE IF NOT EXISTS link_audit_log (
+                job_id TEXT PRIMARY KEY,
+                created_at INTEGER NOT NULL,
+                ip_hash TEXT NOT NULL,
+                verdict TEXT,
+                risk_score INTEGER,
+                status TEXT NOT NULL,
+                processing_ms INTEGER DEFAULT 0
+            );
             """
         )
         await self._conn.commit()
@@ -106,6 +116,55 @@ class Storage:
             for bucket, new_count in (
                 (global_bucket, global_count + 1),
                 (sender_bucket, sender_count + 1),
+            ):
+                await self.conn.execute(
+                    """
+                    INSERT INTO rate_limits (bucket, count, reset_date)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT(bucket) DO UPDATE SET count = excluded.count, reset_date = excluded.reset_date
+                    """,
+                    (bucket, new_count, today),
+                )
+
+            await self.conn.commit()
+            return True, "ok"
+        except Exception:
+            await self.conn.execute("ROLLBACK")
+            raise
+
+    async def check_and_increment_link_quota(
+        self, ip_hash: str, max_per_ip: int, max_global: int
+    ) -> tuple[bool, str]:
+        """Atomically check and increment daily global and per-IP quotas for web link checks."""
+        today = self._today_utc()
+        global_bucket = "link:global:daily"
+        ip_bucket = f"link:ip:{ip_hash}"
+
+        await self.conn.execute("BEGIN IMMEDIATE")
+        try:
+            async def _get_count(bucket: str) -> int:
+                async with self.conn.execute(
+                    "SELECT count, reset_date FROM rate_limits WHERE bucket = ?",
+                    (bucket,),
+                ) as cur:
+                    row = await cur.fetchone()
+                    if row is None or row["reset_date"] != today:
+                        return 0
+                    return int(row["count"])
+
+            global_count = await _get_count(global_bucket)
+            if global_count >= max_global:
+                await self.conn.execute("ROLLBACK")
+                return False, "link_global_daily_quota_exceeded"
+
+            ip_count = await _get_count(ip_bucket)
+            if ip_count >= max_per_ip:
+                await self.conn.execute("ROLLBACK")
+                return False, "link_ip_daily_quota_exceeded"
+
+            for bucket, new_count in (
+                (global_bucket, global_count + 1),
+                (ip_bucket, ip_count + 1),
             ):
                 await self.conn.execute(
                     """
@@ -203,6 +262,80 @@ class Storage:
         )
         await self.conn.commit()
 
+    async def log_link_job(
+        self,
+        job_id: str,
+        ip_hash: str,
+        status: str,
+        verdict: str | None = None,
+        risk_score: int | None = None,
+        processing_ms: int = 0,
+    ) -> None:
+        now = int(time.time())
+        await self.conn.execute(
+            """
+            INSERT INTO link_audit_log (job_id, created_at, ip_hash, verdict, risk_score, status, processing_ms)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(job_id) DO UPDATE SET
+                verdict = excluded.verdict,
+                risk_score = excluded.risk_score,
+                status = excluded.status,
+                processing_ms = excluded.processing_ms
+            """,
+            (job_id, now, ip_hash, verdict, risk_score, status, processing_ms),
+        )
+        await self.conn.commit()
+
+    async def get_daily_link_global_count(self) -> int:
+        """Return today's UTC global web link check count."""
+        today = self._today_utc()
+        async with self.conn.execute(
+            "SELECT count, reset_date FROM rate_limits WHERE bucket = ?",
+            ("link:global:daily",),
+        ) as cur:
+            row = await cur.fetchone()
+            if row is None or row["reset_date"] != today:
+                return 0
+            return int(row["count"])
+
+    async def get_daily_link_summary_stats(self, hours: int = 24) -> dict[str, int]:
+        """Return anonymized web link check counts for the health summary."""
+        cutoff = int(time.time()) - (hours * 3600)
+        summary: dict[str, int] = {
+            "total_jobs": 0,
+            "completed": 0,
+            "failed": 0,
+            "high_risk": 0,
+            "suspicious": 0,
+            "likely_safe": 0,
+            "unique_ips": 0,
+        }
+        async with self.conn.execute(
+            """
+            SELECT
+                COUNT(*) AS total_jobs,
+                SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) AS completed,
+                SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed,
+                SUM(CASE WHEN status = 'completed' AND UPPER(COALESCE(verdict, '')) = 'HIGH_RISK' THEN 1 ELSE 0 END) AS high_risk,
+                SUM(CASE WHEN status = 'completed' AND UPPER(COALESCE(verdict, '')) = 'SUSPICIOUS' THEN 1 ELSE 0 END) AS suspicious,
+                SUM(CASE WHEN status = 'completed' AND UPPER(COALESCE(verdict, '')) = 'LIKELY_SAFE' THEN 1 ELSE 0 END) AS likely_safe,
+                COUNT(DISTINCT ip_hash) AS unique_ips
+            FROM link_audit_log
+            WHERE created_at >= ?
+            """,
+            (cutoff,),
+        ) as cur:
+            row = await cur.fetchone()
+            if row is not None:
+                summary["total_jobs"] = int(row["total_jobs"] or 0)
+                summary["completed"] = int(row["completed"] or 0)
+                summary["failed"] = int(row["failed"] or 0)
+                summary["high_risk"] = int(row["high_risk"] or 0)
+                summary["suspicious"] = int(row["suspicious"] or 0)
+                summary["likely_safe"] = int(row["likely_safe"] or 0)
+                summary["unique_ips"] = int(row["unique_ips"] or 0)
+        return summary
+
     async def get_public_stats(self) -> dict[str, int]:
         """Return anonymized completion counts grouped by verdict for the public landing page."""
         stats = {
@@ -213,6 +346,29 @@ class Storage:
         }
         async with self.conn.execute(
             "SELECT verdict, COUNT(*) AS cnt FROM audit_log WHERE status = 'completed' GROUP BY verdict"
+        ) as cur:
+            async for row in cur:
+                verdict = str(row["verdict"] or "").upper()
+                cnt = int(row["cnt"])
+                stats["total_analyzed"] += cnt
+                if verdict == "HIGH_RISK":
+                    stats["high_risk"] = cnt
+                elif verdict == "SUSPICIOUS":
+                    stats["suspicious"] = cnt
+                elif verdict == "LIKELY_SAFE":
+                    stats["likely_safe"] = cnt
+        return stats
+
+    async def get_link_public_stats(self) -> dict[str, int]:
+        """Return anonymized web link completion counts grouped by verdict."""
+        stats = {
+            "total_analyzed": 0,
+            "high_risk": 0,
+            "suspicious": 0,
+            "likely_safe": 0,
+        }
+        async with self.conn.execute(
+            "SELECT verdict, COUNT(*) AS cnt FROM link_audit_log WHERE status = 'completed' GROUP BY verdict"
         ) as cur:
             async for row in cur:
                 verdict = str(row["verdict"] or "").upper()
@@ -329,5 +485,6 @@ class Storage:
         await self.conn.execute("DELETE FROM rate_limits WHERE reset_date < ?", (today,))
         cutoff = now - (audit_retention_days * 86400)
         await self.conn.execute("DELETE FROM audit_log WHERE created_at < ?", (cutoff,))
+        await self.conn.execute("DELETE FROM link_audit_log WHERE created_at < ?", (cutoff,))
         await self.conn.commit()
         return deleted

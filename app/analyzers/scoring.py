@@ -392,11 +392,245 @@ def compute_risk_score(
     return score, verdict, label, signals, has_confirmed_threat_intel
 
 
+def compute_link_risk_score(
+    ua: URLAnalysis,
+    osint: OSINTResult,
+) -> tuple[int, Verdict, str, list[RiskSignal], bool]:
+    """Calculate deterministic risk score and structured signals for a standalone link."""
+    signals: list[RiskSignal] = []
+    has_confirmed_threat_intel = False
+    di = ua.domain_intel
+
+    # 1. Confirmed threat intelligence hits
+    if ua.safe_browsing_threats:
+        has_confirmed_threat_intel = True
+        signals.append(
+            RiskSignal(
+                severity="critical",
+                category="threat_intel",
+                score_delta=85,
+                plain_english="Google Safe Browsing flagged this link as dangerous.",
+                technical_detail=f"Google Safe Browsing ({', '.join(ua.safe_browsing_threats)}): {ua.defanged_final}",
+            )
+        )
+    if ua.openphish_match:
+        has_confirmed_threat_intel = True
+        signals.append(
+            RiskSignal(
+                severity="critical",
+                category="threat_intel",
+                score_delta=85,
+                plain_english="This link matches an active phishing website listed on OpenPhish.",
+                technical_detail=f"OpenPhish match: {ua.defanged_final}",
+            )
+        )
+    if ua.urlhaus_match:
+        has_confirmed_threat_intel = True
+        signals.append(
+            RiskSignal(
+                severity="critical",
+                category="threat_intel",
+                score_delta=85,
+                plain_english="This link is listed as an active malware distribution site on URLhaus.",
+                technical_detail=f"URLhaus match: {ua.defanged_final}",
+            )
+        )
+
+    # 2. URL tricks & obfuscation
+    if ua.has_credentials_in_url:
+        signals.append(
+            RiskSignal(
+                severity="high",
+                category="url_trick",
+                score_delta=30,
+                plain_english="The link uses a deceptive '@' web address trick to disguise the real destination.",
+                technical_detail=f"Credentials/authority trick in URL: {ua.defanged_original}",
+            )
+        )
+    if ua.is_ip_literal:
+        signals.append(
+            RiskSignal(
+                severity="high",
+                category="url_trick",
+                score_delta=25,
+                plain_english="The link points directly to a raw numeric server address instead of a real company domain.",
+                technical_detail=f"IP-literal URL: {ua.defanged_final}",
+            )
+        )
+
+    # 3. Domain intelligence
+    if di:
+        if di.lookalike_brand:
+            signals.append(
+                RiskSignal(
+                    severity="high",
+                    category="lookalike_domain",
+                    score_delta=35,
+                    plain_english=f"This website pretends to be {di.lookalike_brand.title()}, using a lookalike web address.",
+                    technical_detail=f"Lookalike for {di.lookalike_brand}: {defang_domain(di.domain)}",
+                )
+            )
+        if di.is_punycode:
+            signals.append(
+                RiskSignal(
+                    severity="high",
+                    category="punycode",
+                    score_delta=25,
+                    plain_english="This web address uses disguised international characters (Punycode) that can mimic real brands.",
+                    technical_detail=f"IDN/Punycode host: {defang_domain(di.domain)}",
+                )
+            )
+        if di.age_days is not None:
+            if di.age_days < 7:
+                signals.append(
+                    RiskSignal(
+                        severity="high",
+                        category="domain_age",
+                        score_delta=35,
+                        plain_english=f"This website is brand new (registered only {di.age_days} day(s) ago) — a major scam sign.",
+                        technical_detail=f"{defang_domain(di.registered_domain)} created {di.created_at} ({di.age_days} days old)",
+                    )
+                )
+            elif di.age_days < 30:
+                signals.append(
+                    RiskSignal(
+                        severity="medium",
+                        category="domain_age",
+                        score_delta=25,
+                        plain_english=f"This website was created very recently ({di.age_days} days ago).",
+                        technical_detail=f"{defang_domain(di.registered_domain)} created {di.created_at} ({di.age_days} days old)",
+                    )
+                )
+            elif di.age_days < 90:
+                signals.append(
+                    RiskSignal(
+                        severity="low",
+                        category="domain_age",
+                        score_delta=10,
+                        plain_english=f"This website is less than 3 months old ({di.age_days} days).",
+                        technical_detail=f"{defang_domain(di.registered_domain)} created {di.created_at} ({di.age_days} days old)",
+                    )
+                )
+
+    # 4. Transport / TLS signals
+    final_lower = (ua.final_url or "").lower()
+    is_plain_http = final_lower.startswith("http://")
+    if is_plain_http and not ua.error:
+        signals.append(
+            RiskSignal(
+                severity="low",
+                category="transport",
+                score_delta=10,
+                plain_english="This website does not use HTTPS encryption.",
+                technical_detail=f"Unencrypted HTTP final destination: {ua.defanged_final}",
+            )
+        )
+    if final_lower.startswith("https://") and di and di.tls_error:
+        signals.append(
+            RiskSignal(
+                severity="medium",
+                category="tls_error",
+                score_delta=20,
+                plain_english="The website's SSL/TLS security certificate failed validation.",
+                technical_detail=f"TLS error on {defang_domain(di.domain)}: {di.tls_error}",
+            )
+        )
+
+    # 5. Excessive redirect hops
+    if len(ua.redirect_chain) >= 4:
+        signals.append(
+            RiskSignal(
+                severity="low",
+                category="redirects",
+                score_delta=10,
+                plain_english="The link passes through multiple redirects before reaching its final destination.",
+                technical_detail=f"{len(ua.redirect_chain)} hops to {ua.defanged_final}",
+            )
+        )
+
+    # 6. Hosting IP reputation (AbuseIPDB)
+    for ip, info in osint.abuseipdb_scores.items():
+        if info.abuse_confidence_score >= 80:
+            signals.append(
+                RiskSignal(
+                    severity="high",
+                    category="ip_reputation",
+                    score_delta=30,
+                    plain_english="The server hosting this website has been widely reported for online abuse or attacks.",
+                    technical_detail=f"IP {ip} AbuseIPDB={info.abuse_confidence_score}% ({info.total_reports} reports, {info.country_code})",
+                )
+            )
+        elif info.abuse_confidence_score >= 50:
+            signals.append(
+                RiskSignal(
+                    severity="medium",
+                    category="ip_reputation",
+                    score_delta=20,
+                    plain_english="The server hosting this website has a poor abuse reputation.",
+                    technical_detail=f"IP {ip} AbuseIPDB={info.abuse_confidence_score}% ({info.total_reports} reports, {info.country_code})",
+                )
+            )
+
+    # 7. Playwright screenshot & form inspection
+    if ua.screenshot and ua.screenshot.has_password_form:
+        untrusted_context = bool(
+            di
+            and (
+                di.lookalike_brand
+                or di.is_punycode
+                or (di.age_days is not None and di.age_days < 90)
+            )
+        ) or ua.is_ip_literal or ua.has_credentials_in_url or is_plain_http
+        if untrusted_context:
+            signals.append(
+                RiskSignal(
+                    severity="high",
+                    category="credential_form",
+                    score_delta=30,
+                    plain_english="This page displays a password login form on a suspicious, unencrypted, or newly created website.",
+                    technical_detail=f"Password input detected on {ua.defanged_final}",
+                )
+            )
+
+    if ua.screenshot and ua.screenshot.exfil_endpoint_detected:
+        signals.append(
+            RiskSignal(
+                severity="critical",
+                category="form_exfiltration",
+                score_delta=45,
+                plain_english="This page sends submitted information to a known third-party webhook or messaging service commonly abused by scammers.",
+                technical_detail=f"Exfiltration endpoint detected on {ua.defanged_final}",
+            )
+        )
+    elif ua.screenshot and ua.screenshot.cross_domain_form_action:
+        delta = 35 if ua.screenshot.has_password_form else 15
+        sev = "high" if ua.screenshot.has_password_form else "medium"
+        domains_str = ", ".join(defang_domain(d) for d in ua.screenshot.form_action_domains[:3])
+        signals.append(
+            RiskSignal(
+                severity=sev,  # type: ignore[arg-type]
+                category="cross_domain_form",
+                score_delta=delta,
+                plain_english="A form on this page submits data to a different website than the one shown in the address bar.",
+                technical_detail=f"Cross-domain form action -> {domains_str or 'external'}",
+            )
+        )
+
+    raw_score = sum(s.score_delta for s in signals)
+    score = max(0, min(100, raw_score))
+    if has_confirmed_threat_intel:
+        score = max(80, score)
+
+    verdict, label = score_to_verdict(score)
+    return score, verdict, label, signals, has_confirmed_threat_intel
+
+
 def merge_ai_score(
     base_score: int,
     signals: list[RiskSignal],
     ai_analysis: AIAnalysis,
     has_confirmed_threat_intel: bool,
+    subject_noun: str = "emails",
 ) -> tuple[int, Verdict, str, list[RiskSignal]]:
     """Blend AI social-engineering assessment without ever lowering confirmed threat hits."""
     merged_signals = list(signals)
@@ -426,7 +660,7 @@ def merge_ai_score(
                         severity="medium",
                         category="ai_social_engineering",
                         score_delta=delta,
-                        plain_english="AI analysis noticed language patterns commonly used in suspicious or unsolicited emails.",
+                        plain_english=f"AI analysis noticed patterns commonly used in suspicious or deceptive {subject_noun}.",
                         technical_detail=f"Gemini social_engineering_score={ai_score}/100 category={ai_analysis.scam_category}",
                     )
                 )
@@ -472,4 +706,34 @@ def build_iocs(
         defanged_urls=sorted(urls),
         ips=sorted(ips),
         sha256_hashes=sorted(hashes),
+    )
+
+
+def build_link_iocs(
+    ua: URLAnalysis,
+    osint: OSINTResult,
+) -> IOCSummary:
+    domains: set[str] = set()
+    urls: set[str] = set()
+    ips: set[str] = set(osint.abuseipdb_scores.keys())
+
+    if ua.original_url:
+        urls.add(defang_url(ua.original_url))
+    if ua.final_url:
+        urls.add(defang_url(ua.final_url))
+    for hop in ua.redirect_chain:
+        urls.add(defang_url(hop))
+
+    if ua.domain_intel:
+        if ua.domain_intel.domain:
+            domains.add(defang_domain(ua.domain_intel.domain))
+        if ua.domain_intel.registered_domain:
+            domains.add(defang_domain(ua.domain_intel.registered_domain))
+        ips.update(ua.domain_intel.resolved_ips)
+
+    return IOCSummary(
+        defanged_domains=sorted(domains),
+        defanged_urls=sorted(urls),
+        ips=sorted(ips),
+        sha256_hashes=[],
     )

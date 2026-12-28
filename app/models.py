@@ -198,3 +198,24 @@ class AnalysisReport(BaseModel):
     ai: AIAnalysis = Field(default_factory=AIAnalysis)
     iocs: IOCSummary = Field(default_factory=IOCSummary)
     processing_ms: int = 0
+
+
+class LinkCheckRequest(BaseModel):
+    url: str = Field(min_length=1, max_length=2048)
+    turnstile_token: str = Field(default="", max_length=4096)
+
+
+class LinkCheckReport(BaseModel):
+    job_id: str
+    analyzed_at: str
+    verdict: Verdict
+    verdict_label: str
+    risk_score: int = Field(ge=0, le=100)
+    url_analysis: URLAnalysis
+    osint: OSINTResult = Field(default_factory=OSINTResult)
+    signals: list[RiskSignal] = Field(default_factory=list)
+    ai: AIAnalysis = Field(default_factory=AIAnalysis)
+    iocs: IOCSummary = Field(default_factory=IOCSummary)
+    virustotal_url: str = ""
+    cached: bool = False
+    processing_ms: int = 0

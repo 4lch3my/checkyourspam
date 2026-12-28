@@ -10,7 +10,7 @@ from typing import Any
 import httpx
 
 from app.config import Settings
-from app.models import AnalysisReport
+from app.models import AnalysisReport, LinkCheckReport
 
 logger = logging.getLogger("email_analyzer.discord")
 
@@ -110,6 +110,51 @@ async def notify_email_processed(
     if not settings.discord_webhook_url or not settings.discord_notify_on_email:
         return False
     embed = build_email_processed_embed(report, sender_hash, daily_count, max_global)
+    return await send_discord_embed(settings.discord_webhook_url, embed)
+
+
+def build_link_processed_embed(
+    report: LinkCheckReport,
+    ip_hash: str,
+    daily_count: int,
+    max_global: int,
+) -> dict[str, Any]:
+    """Build a strictly zero-PII Discord embed for a completed web link check."""
+    verdict_title = _VERDICT_TITLES.get(report.verdict, report.verdict)
+    category = (report.ai.scam_category or "unknown").replace("_", " ").strip()
+    color = _VERDICT_COLORS.get(report.verdict, _COLOR_AMBER)
+
+    has_shot = bool(report.url_analysis.screenshot and report.url_analysis.screenshot.image_b64)
+    hops = len(report.url_analysis.redirect_chain)
+    ai_label = "Fallback" if report.ai.used_fallback else "Gemini"
+    speed_s = report.processing_ms / 1000.0
+
+    return {
+        "title": f"Link Check: {verdict_title} ({report.risk_score}/100) — {category}",
+        "color": color,
+        "fields": [
+            {"name": "Job", "value": f"`{report.job_id[:8]}`", "inline": True},
+            {"name": "Client", "value": f"`ip:{ip_hash[:8]}`", "inline": True},
+            {"name": "Hops / Shot", "value": f"{hops} · {'yes' if has_shot else 'no'}", "inline": True},
+            {"name": "AI", "value": ai_label, "inline": True},
+            {"name": "Speed", "value": f"{speed_s:.1f}s", "inline": True},
+            {"name": "Link Quota", "value": f"{daily_count} / {max_global}", "inline": True},
+        ],
+        "footer": {"text": "checkyourlink · no URL or PII logged"},
+        "timestamp": _utc_iso(),
+    }
+
+
+async def notify_link_processed(
+    report: LinkCheckReport,
+    ip_hash: str,
+    daily_count: int,
+    max_global: int,
+    settings: Settings,
+) -> bool:
+    if not settings.discord_webhook_url or not settings.discord_notify_on_email:
+        return False
+    embed = build_link_processed_embed(report, ip_hash, daily_count, max_global)
     return await send_discord_embed(settings.discord_webhook_url, embed)
 
 
@@ -325,12 +370,16 @@ def build_daily_health_embed(health_data: dict[str, Any]) -> dict[str, Any]:
         f"High: {totals.get('high_risk', 0)} · Caution: {totals.get('suspicious', 0)} · Low: {totals.get('likely_safe', 0)}"
     )
 
+    quota_val = f"Email: `{daily_count} / {max_global}`"
+    if "link_daily_count" in health_data and "link_max_global" in health_data:
+        quota_val += f"\nLinks: `{health_data['link_daily_count']} / {health_data['link_max_global']}`"
+
     return {
         "title": f"Daily Server Health — {status_text}",
         "color": color,
         "fields": [
             {"name": "Services", "value": services_val, "inline": True},
-            {"name": "Quota Today", "value": f"`{daily_count} / {max_global}`", "inline": True},
+            {"name": "Quota Today", "value": quota_val, "inline": True},
             {"name": "Threat Feeds", "value": feeds_val, "inline": True},
             {"name": "Last 24h Activity", "value": volume_val, "inline": False},
             {"name": "Resources", "value": resources_val, "inline": True},
