@@ -1,0 +1,1 @@
+"""CheckYourSpam email analyzer package."""

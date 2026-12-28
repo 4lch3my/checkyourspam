@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light">
+  <meta name="supported-color-schemes" content="light">
+  <title>checkyourspam. — {{ report.verdict_label }}</title>
+</head>
+<body bgcolor="#f6f7f9" style="margin:0;padding:0;background-color:#f6f7f9;font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#27272a;-webkit-font-smoothing:antialiased;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#f6f7f9" style="background-color:#f6f7f9;padding:28px 14px 40px 14px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="640" cellspacing="0" cellpadding="0" border="0" style="max-width:640px;width:100%;">
+
+          <!-- Minimal Top Bar -->
+          <tr>
+            <td style="padding:0 4px 20px 4px;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                <tr>
+                  <td style="font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:14px;font-weight:500;color:#111318;letter-spacing:-0.02em;">checkyourspam.</td>
+                  <td align="right" style="font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:11px;color:#71717a;">{{ report.analyzed_at }} &middot; {{ report.job_id[:8] }}</td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Hero Verdict Card -->
+          <tr>
+            <td style="padding-bottom:14px;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#ffffff" style="background-color:#ffffff;border:1px solid #e4e6eb;border-radius:12px;">
+                <tr>
+                  <td style="padding:24px 24px 20px 24px;">
+                    <!-- Top Metadata Row -->
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-bottom:18px;">
+                      <tr>
+                        <td>
+                          <span style="display:inline-block;background-color:{{ style.bg }};border:1px solid {{ style.border }};border-radius:4px;padding:3px 9px;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:10px;font-weight:500;color:{{ style.text }};letter-spacing:0.03em;">
+                            <span style="display:inline-block;width:6px;height:6px;border-radius:999px;background-color:{{ style.dot }};margin-right:6px;vertical-align:middle;"></span>{{ style.short_label }}
+                          </span>
+                        </td>
+                        <td align="right">
+                          <span style="display:inline-block;background-color:#ffffff;border:1px solid #d4d4d8;border-radius:4px;padding:2px 8px;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:10px;color:#52525b;">{{ report.ai.scam_category | replace('_', ' ') | title }}</span>
+                        </td>
+                      </tr>
+                    </table>
+
+                    <!-- Verdict Title + Score -->
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                      <tr>
+                        <td valign="bottom" style="padding-right:16px;">
+                          <h1 style="margin:0;font-size:21px;font-weight:500;line-height:1.3;letter-spacing:-0.02em;color:#111318;">{{ report.verdict_label }}</h1>
+                        </td>
+                        <td valign="bottom" align="right" style="white-space:nowrap;">
+                          <span style="font-size:28px;font-weight:400;line-height:1;letter-spacing:-0.03em;color:#111318;">{{ report.risk_score }}</span><span style="font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:11px;color:#71717a;"> / 100</span>
+                        </td>
+                      </tr>
+                    </table>
+
+                    <!-- Calm Summary -->
+                    <p style="margin:14px 0 0 0;font-size:14px;font-weight:400;line-height:1.65;color:#3f3f46;">
+                      {{ report.ai.bottom_line }}
+                    </p>
+
+                    <!-- Bottom Card Metadata Bar -->
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-top:20px;border-top:1px solid #eef0f3;">
+                      <tr>
+                        <td style="padding-top:12px;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:10px;color:#71717a;">
+                          mode: {{ report.email.analysis_mode }} &middot; {{ report.url_analyses | length }} link(s) checked &middot; {{ report.email.attachments | length }} attachment(s)
+                        </td>
+                        <td align="right" style="padding-top:12px;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:10px;color:#71717a;">
+                          {{ report.processing_ms }}ms
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Card: Recommended Actions -->
+          <tr>
+            <td style="padding-bottom:14px;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#ffffff" style="background-color:#ffffff;border:1px solid #e4e6eb;border-radius:12px;">
+                <tr>
+                  <td style="padding:20px 24px;">
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-bottom:14px;">
+                      <tr>
+                        <td style="font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:10px;color:#71717a;">{{ card_nums.actions }}</td>
+                        <td align="right">
+                          <span style="display:inline-block;background-color:#ffffff;border:1px solid #d4d4d8;border-radius:4px;padding:2px 8px;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:10px;color:#52525b;">Guidance</span>
+                        </td>
+                      </tr>
+                    </table>
+                    <h2 style="margin:0 0 12px 0;font-size:15px;font-weight:600;letter-spacing:-0.01em;color:#111318;">Recommended actions</h2>
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                      {% for action in report.ai.recommended_actions %}
+                      <tr>
+                        <td valign="top" style="width:28px;padding:8px 0;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:11px;color:#71717a;{% if not loop.first %}border-top:1px solid #eef0f3;{% endif %}">{{ "%02d" | format(loop.index) }}</td>
+                        <td valign="top" style="padding:8px 0;font-size:14px;font-weight:400;line-height:1.65;color:#27272a;{% if not loop.first %}border-top:1px solid #eef0f3;{% endif %}">{{ action }}</td>
+                      </tr>
+                      {% endfor %}
+                    </table>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Card: Key Findings -->
+          <tr>
+            <td style="padding-bottom:14px;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#ffffff" style="background-color:#ffffff;border:1px solid #e4e6eb;border-radius:12px;">
+                <tr>
+                  <td style="padding:20px 24px;">
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-bottom:14px;">
+                      <tr>
+                        <td style="font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:10px;color:#71717a;">{{ card_nums.findings }}</td>
+                        <td align="right">
+                          <span style="display:inline-block;background-color:#ffffff;border:1px solid #d4d4d8;border-radius:4px;padding:2px 8px;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:10px;color:#52525b;">Summary</span>
+                        </td>
+                      </tr>
+                    </table>
+                    <h2 style="margin:0 0 12px 0;font-size:15px;font-weight:600;letter-spacing:-0.01em;color:#111318;">Key findings</h2>
+                    {% if report.ai.plain_english_reasons %}
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                      {% for reason in report.ai.plain_english_reasons %}
+                      <tr>
+                        <td valign="top" style="width:18px;padding:5px 0;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:12px;color:#71717a;">&mdash;</td>
+                        <td valign="top" style="padding:5px 0;font-size:14px;font-weight:400;line-height:1.65;color:#27272a;">{{ reason }}</td>
+                      </tr>
+                      {% endfor %}
+                    </table>
+                    {% else %}
+                    <p style="margin:0;font-size:14px;font-weight:400;line-height:1.65;color:#3f3f46;">No notable risk indicators were identified in this message.</p>
+                    {% endif %}
+
+                    {% if report.email.analysis_mode != 'eml_attachment' %}
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-top:16px;border-top:1px solid #eef0f3;">
+                      <tr>
+                        <td style="padding-top:12px;font-size:12.5px;font-weight:400;line-height:1.6;color:#52525b;">
+                          <span style="display:inline-block;margin-right:6px;background-color:#f9fafb;border:1px solid #e4e4e7;border-radius:4px;padding:1px 6px;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:9.5px;color:#52525b;">NOTE</span>
+                          Forwarded inline — original SPF, DKIM, and DMARC headers were stripped by the sending mail client. Forward as an <span style="font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;color:#111318;">.eml</span> attachment next time for full sender verification.
+                        </td>
+                      </tr>
+                    </table>
+                    {% endif %}
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Card: Link Preview (Conditional) -->
+          {% if screenshot_items %}
+          <tr>
+            <td style="padding-bottom:14px;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#ffffff" style="background-color:#ffffff;border:1px solid #e4e6eb;border-radius:12px;">
+                <tr>
+                  <td style="padding:20px 24px;">
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-bottom:14px;">
+                      <tr>
+                        <td style="font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:10px;color:#71717a;">{{ card_nums.preview }}</td>
+                        <td align="right">
+                          <span style="display:inline-block;background-color:#ffffff;border:1px solid #d4d4d8;border-radius:4px;padding:2px 8px;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:10px;color:#52525b;">Sandbox</span>
+                        </td>
+                      </tr>
+                    </table>
+                    <h2 style="margin:0 0 6px 0;font-size:15px;font-weight:600;letter-spacing:-0.01em;color:#111318;">Link preview</h2>
+                    <p style="margin:0 0 14px 0;font-size:13px;font-weight:400;line-height:1.55;color:#52525b;">Captured remotely in an isolated headless browser so you do not need to open the destination directly.</p>
+
+                    {% for item in screenshot_items %}
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#f9fafb" style="background-color:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden;{% if not loop.last %}margin-bottom:12px;{% endif %}">
+                      <tr>
+                        <td style="padding:10px 12px;border-bottom:1px solid #e5e7eb;">
+                          <div style="font-size:12.5px;font-weight:600;color:#111318;margin-bottom:2px;">{{ item.title or 'Untitled page' }}</div>
+                          <div style="font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:10.5px;color:#52525b;word-break:break-all;">{{ item.defanged_url }}</div>
+                          {% if item.has_password_form %}
+                          <div style="margin-top:6px;">
+                            <span style="display:inline-block;background-color:#fef2f2;border:1px solid #fecaca;border-radius:4px;padding:2px 7px;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:10px;font-weight:500;color:#991b1b;">Password form detected</span>
+                          </div>
+                          {% endif %}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td align="center" bgcolor="#ffffff" style="padding:0;background-color:#ffffff;">
+                          <img src="cid:{{ item.cid }}" alt="Sandboxed screenshot preview" style="display:block;width:100%;max-width:592px;height:auto;border:0;">
+                        </td>
+                      </tr>
+                    </table>
+                    {% endfor %}
+
+                    {% if report.ai.visual_findings %}
+                    <p style="margin:12px 0 0 0;font-size:13px;font-weight:400;line-height:1.6;color:#3f3f46;">
+                      <span style="display:inline-block;margin-right:6px;background-color:#f9fafb;border:1px solid #e4e4e7;border-radius:4px;padding:1px 6px;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:9.5px;color:#52525b;">VISUAL</span>
+                      {{ report.ai.visual_findings | join(' ') }}
+                    </p>
+                    {% endif %}
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+          {% endif %}
+
+          <!-- Editorial Section Divider -->
+          <tr>
+            <td style="padding:18px 4px 12px 4px;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-top:1px solid #d4d4d8;">
+                <tr>
+                  <td style="padding-top:14px;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:11.5px;font-weight:500;color:#3f3f46;letter-spacing:0.02em;">Technical forensics</td>
+                  <td align="right" style="padding-top:14px;">
+                    <span style="display:inline-block;background-color:#f6f7f9;border:1px solid #d4d4d8;border-radius:4px;padding:2px 8px;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:10px;color:#52525b;">IT &amp; Security</span>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Card: Email Authentication & Headers -->
+          <tr>
+            <td style="padding-bottom:14px;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#ffffff" style="background-color:#ffffff;border:1px solid #e4e6eb;border-radius:12px;">
+                <tr>
+                  <td style="padding:20px 24px;">
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-bottom:14px;">
+                      <tr>
+                        <td style="font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:10px;color:#71717a;">{{ card_nums.headers }}</td>
+                        <td align="right">
+                          <span style="display:inline-block;background-color:#ffffff;border:1px solid #d4d4d8;border-radius:4px;padding:2px 8px;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:10px;color:#52525b;">Headers</span>
+                        </td>
+                      </tr>
+                    </table>
+                    <h2 style="margin:0 0 12px 0;font-size:15px;font-weight:600;letter-spacing:-0.01em;color:#111318;">Email authentication &amp; headers</h2>
+
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="font-size:12px;">
+                      <tr>
+                        <td style="width:120px;padding:7px 8px 7px 0;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:11px;color:#71717a;border-bottom:1px solid #eef0f3;">Mode</td>
+                        <td style="padding:7px 0;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:11.5px;color:#18181b;border-bottom:1px solid #eef0f3;">{{ report.email.analysis_mode }}</td>
+                      </tr>
+                      <tr>
+                        <td style="padding:7px 8px 7px 0;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:11px;color:#71717a;border-bottom:1px solid #eef0f3;">Subject</td>
+                        <td style="padding:7px 0;font-size:12.5px;color:#18181b;word-break:break-word;border-bottom:1px solid #eef0f3;">{{ report.email.subject or '(none)' }}</td>
+                      </tr>
+                      <tr>
+                        <td style="padding:7px 8px 7px 0;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:11px;color:#71717a;border-bottom:1px solid #eef0f3;">From</td>
+                        <td style="padding:7px 0;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:11.5px;color:#18181b;word-break:break-all;border-bottom:1px solid #eef0f3;">{{ defanged_from or '(unknown)' }}</td>
+                      </tr>
+                      <tr>
+                        <td style="padding:7px 8px 7px 0;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:11px;color:#71717a;border-bottom:1px solid #eef0f3;">Reply-To</td>
+                        <td style="padding:7px 0;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:11.5px;color:#18181b;word-break:break-all;border-bottom:1px solid #eef0f3;">{{ defanged_reply_to or '(none)' }}</td>
+                      </tr>
+                      <tr>
+                        <td style="padding:7px 8px 7px 0;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:11px;color:#71717a;border-bottom:1px solid #eef0f3;">Return-Path</td>
+                        <td style="padding:7px 0;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:11.5px;color:#18181b;word-break:break-all;border-bottom:1px solid #eef0f3;">{{ defanged_return_path or '(none)' }}</td>
+                      </tr>
+                      <tr>
+                        <td style="padding:7px 8px 7px 0;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:11px;color:#71717a;border-bottom:1px solid #eef0f3;">Auth</td>
+                        <td style="padding:7px 0;border-bottom:1px solid #eef0f3;">
+                          <span style="display:inline-block;margin-right:5px;background-color:{% if report.email.auth.spf == 'fail' %}#fef2f2{% elif report.email.auth.spf == 'pass' %}#ecfdf5{% else %}#f9fafb{% endif %};border:1px solid {% if report.email.auth.spf == 'fail' %}#fecaca{% elif report.email.auth.spf == 'pass' %}#a7f3d0{% else %}#e4e4e7{% endif %};border-radius:4px;padding:1px 6px;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:10px;color:{% if report.email.auth.spf == 'fail' %}#991b1b{% elif report.email.auth.spf == 'pass' %}#065f46{% else %}#52525b{% endif %};">SPF: {{ report.email.auth.spf | upper }}</span>
+                          <span style="display:inline-block;margin-right:5px;background-color:{% if report.email.auth.dkim == 'fail' %}#fef2f2{% elif report.email.auth.dkim == 'pass' %}#ecfdf5{% else %}#f9fafb{% endif %};border:1px solid {% if report.email.auth.dkim == 'fail' %}#fecaca{% elif report.email.auth.dkim == 'pass' %}#a7f3d0{% else %}#e4e4e7{% endif %};border-radius:4px;padding:1px 6px;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:10px;color:{% if report.email.auth.dkim == 'fail' %}#991b1b{% elif report.email.auth.dkim == 'pass' %}#065f46{% else %}#52525b{% endif %};">DKIM: {{ report.email.auth.dkim | upper }}</span>
+                          <span style="display:inline-block;margin-right:5px;background-color:{% if report.email.auth.dmarc == 'fail' %}#fef2f2{% elif report.email.auth.dmarc == 'pass' %}#ecfdf5{% else %}#f9fafb{% endif %};border:1px solid {% if report.email.auth.dmarc == 'fail' %}#fecaca{% elif report.email.auth.dmarc == 'pass' %}#a7f3d0{% else %}#e4e4e7{% endif %};border-radius:4px;padding:1px 6px;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:10px;color:{% if report.email.auth.dmarc == 'fail' %}#991b1b{% elif report.email.auth.dmarc == 'pass' %}#065f46{% else %}#52525b{% endif %};">DMARC: {{ report.email.auth.dmarc | upper }}</span>
+                          <span style="display:inline-block;background-color:#f9fafb;border:1px solid #e4e4e7;border-radius:4px;padding:1px 6px;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:10px;color:#52525b;">ARC: {{ report.email.auth.arc | upper }}</span>
+                        </td>
+                      </tr>
+                      <tr>
+                        <td style="padding:7px 8px 0 0;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:11px;color:#71717a;">Origin IP</td>
+                        <td style="padding:7px 0 0 0;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:11.5px;color:#18181b;">
+                          {{ report.email.originating_ip or 'N/A' }}
+                          {% if report.email.originating_ip and report.email.originating_ip in report.osint.abuseipdb_scores %}
+                            {% set ab = report.osint.abuseipdb_scores[report.email.originating_ip] %}
+                            <span style="color:#52525b;"> &mdash; AbuseIPDB {{ ab.abuse_confidence_score }}% ({{ ab.total_reports }} reports, {{ ab.country_code }}, {{ ab.isp }})</span>
+                          {% endif %}
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Card: Unpacked Links & Infrastructure -->
+          <tr>
+            <td style="padding-bottom:14px;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#ffffff" style="background-color:#ffffff;border:1px solid #e4e6eb;border-radius:12px;">
+                <tr>
+                  <td style="padding:20px 24px;">
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-bottom:14px;">
+                      <tr>
+                        <td style="font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:10px;color:#71717a;">{{ card_nums.links }}</td>
+                        <td align="right">
+                          <span style="display:inline-block;background-color:#ffffff;border:1px solid #d4d4d8;border-radius:4px;padding:2px 8px;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:10px;color:#52525b;">Links</span>
+                        </td>
+                      </tr>
+                    </table>
+                    <h2 style="margin:0 0 12px 0;font-size:15px;font-weight:600;letter-spacing:-0.01em;color:#111318;">Unpacked links &amp; infrastructure</h2>
+
+                    {% if report.url_analyses %}
+                      {% for ua in report.url_analyses %}
+                      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#f9fafb" style="background-color:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;{% if not loop.last %}margin-bottom:10px;{% endif %}">
+                        <tr>
+                          <td style="padding:12px 14px;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:11px;line-height:1.65;color:#3f3f46;word-break:break-all;">
+                            <div style="margin-bottom:4px;">
+                              <span style="color:#6b7280;">source:</span> {{ ua.source }}{% if ua.status_code %} &middot; <span style="color:#6b7280;">http:</span> {{ ua.status_code }}{% endif %}
+                              {% if ua.anchor_mismatch %}<span style="display:inline-block;margin-left:6px;background-color:#fef2f2;border:1px solid #fecaca;border-radius:4px;padding:0 6px;font-size:9.5px;color:#991b1b;">anchor mismatch</span>{% endif %}
+                              {% if ua.has_credentials_in_url %}<span style="display:inline-block;margin-left:6px;background-color:#fef2f2;border:1px solid #fecaca;border-radius:4px;padding:0 6px;font-size:9.5px;color:#991b1b;">@ authority trick</span>{% endif %}
+                              {% if ua.is_ip_literal %}<span style="display:inline-block;margin-left:6px;background-color:#fef2f2;border:1px solid #fecaca;border-radius:4px;padding:0 6px;font-size:9.5px;color:#991b1b;">ip literal</span>{% endif %}
+                            </div>
+                            <div style="color:#111318;font-weight:500;">{{ ua.defanged_final }}</div>
+                            {% if ua.defanged_chain | length > 1 %}
+                            <div style="margin-top:6px;padding-top:6px;border-top:1px solid #e5e7eb;color:#52525b;">
+                              <div style="color:#71717a;font-size:10px;margin-bottom:2px;">redirect chain</div>
+                              {% for hop in ua.defanged_chain %}
+                              <div>{{ loop.index }}. {{ hop }}</div>
+                              {% endfor %}
+                            </div>
+                            {% endif %}
+                            {% if ua.domain_intel %}
+                            <div style="margin-top:6px;padding-top:6px;border-top:1px solid #e5e7eb;color:#52525b;">
+                              <span style="color:#18181b;font-weight:500;">{{ ua.domain_intel.registered_domain | replace('.', '[.]') }}</span>
+                              {% if ua.domain_intel.age_days is not none %} &middot; age {{ ua.domain_intel.age_days }}d ({{ ua.domain_intel.created_at }}){% endif %}
+                              {% if ua.domain_intel.registrar %} &middot; {{ ua.domain_intel.registrar }}{% endif %}<br>
+                              dns: mx={{ 'y' if ua.domain_intel.has_mx else 'n' }} spf={{ 'y' if ua.domain_intel.has_spf else 'n' }} dmarc={{ 'y' if ua.domain_intel.has_dmarc else 'n' }}
+                              {% if ua.domain_intel.tls_issuer %} &middot; tls: {{ ua.domain_intel.tls_issuer }}{% if ua.domain_intel.tls_age_days is not none %} ({{ ua.domain_intel.tls_age_days }}d){% endif %}{% endif %}
+                              {% if ua.domain_intel.lookalike_brand %}<br><span style="color:#991b1b;font-weight:500;">lookalike brand: {{ ua.domain_intel.lookalike_brand }}</span>{% endif %}
+                              {% if ua.domain_intel.is_punycode %}<br><span style="color:#991b1b;font-weight:500;">punycode / idn host detected</span>{% endif %}
+                            </div>
+                            {% endif %}
+                            {% if ua.screenshot and ua.screenshot.exfil_endpoint_detected %}
+                            <div style="margin-top:4px;color:#991b1b;font-weight:500;">form exfiltration endpoint detected</div>
+                            {% elif ua.screenshot and ua.screenshot.cross_domain_form_action %}
+                            <div style="margin-top:4px;color:#991b1b;font-weight:500;">cross-domain form action: {{ ua.screenshot.form_action_domains | join(', ') | replace('.', '[.]') }}</div>
+                            {% endif %}
+                            {% if ua.error %}<div style="margin-top:4px;color:#b45309;">note: {{ ua.error }}</div>{% endif %}
+                          </td>
+                        </tr>
+                      </table>
+                      {% endfor %}
+                    {% else %}
+                    <p style="margin:0;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:11.5px;color:#71717a;">No HTTP/HTTPS links found in this message.</p>
+                    {% endif %}
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Card: Threat Intelligence, Attachments & IOCs -->
+          <tr>
+            <td style="padding-bottom:14px;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#ffffff" style="background-color:#ffffff;border:1px solid #e4e6eb;border-radius:12px;">
+                <tr>
+                  <td style="padding:20px 24px;">
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-bottom:14px;">
+                      <tr>
+                        <td style="font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:10px;color:#71717a;">{{ card_nums.osint }}</td>
+                        <td align="right">
+                          <span style="display:inline-block;background-color:#ffffff;border:1px solid #d4d4d8;border-radius:4px;padding:2px 8px;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:10px;color:#52525b;">OSINT</span>
+                        </td>
+                      </tr>
+                    </table>
+                    <h2 style="margin:0 0 12px 0;font-size:15px;font-weight:600;letter-spacing:-0.01em;color:#111318;">Threat intelligence &amp; IOCs</h2>
+
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-bottom:14px;font-size:12px;">
+                      <tr>
+                        <td style="width:160px;padding:6px 8px 6px 0;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:11px;color:#71717a;border-bottom:1px solid #eef0f3;">Google Safe Browsing</td>
+                        <td style="padding:6px 0;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:11px;border-bottom:1px solid #eef0f3;">{% if report.osint.safe_browsing_matches %}<span style="color:#991b1b;font-weight:600;">match ({{ report.osint.safe_browsing_matches | length }} URL)</span>{% else %}<span style="color:#065f46;">clean</span>{% endif %}</td>
+                      </tr>
+                      <tr>
+                        <td style="padding:6px 8px 6px 0;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:11px;color:#71717a;border-bottom:1px solid #eef0f3;">OpenPhish</td>
+                        <td style="padding:6px 0;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:11px;border-bottom:1px solid #eef0f3;">{% if report.osint.openphish_match %}<span style="color:#991b1b;font-weight:600;">match ({{ report.osint.openphish_match | length }})</span>{% else %}<span style="color:#065f46;">clean</span>{% endif %}</td>
+                      </tr>
+                      <tr>
+                        <td style="padding:6px 8px 6px 0;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:11px;color:#71717a;border-bottom:1px solid #eef0f3;">URLhaus (abuse.ch)</td>
+                        <td style="padding:6px 0;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:11px;border-bottom:1px solid #eef0f3;">{% if report.osint.urlhaus_match %}<span style="color:#991b1b;font-weight:600;">match ({{ report.osint.urlhaus_match | length }})</span>{% else %}<span style="color:#065f46;">clean</span>{% endif %}</td>
+                      </tr>
+                      <tr>
+                        <td style="padding:6px 8px 6px 0;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:11px;color:#71717a;border-bottom:1px solid #eef0f3;">QR codes decoded</td>
+                        <td style="padding:6px 0;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:11px;color:#18181b;border-bottom:1px solid #eef0f3;">{{ report.email.qr_urls | length }}</td>
+                      </tr>
+                      <tr>
+                        <td style="padding:6px 8px 0 0;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:11px;color:#71717a;">AbuseIPDB</td>
+                        <td style="padding:6px 0 0 0;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:11px;color:#3f3f46;">
+                          {% if report.osint.abuseipdb_scores %}
+                            {% for ip, ab in report.osint.abuseipdb_scores.items() %}
+                              {{ ip }}: {{ ab.abuse_confidence_score }}% ({{ ab.total_reports }} reports){% if not loop.last %}; {% endif %}
+                            {% endfor %}
+                          {% else %}
+                            none checked
+                          {% endif %}
+                        </td>
+                      </tr>
+                      {% if report.email.phone_numbers %}
+                      <tr>
+                        <td style="padding:6px 8px 0 0;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:11px;color:#71717a;border-top:1px solid #eef0f3;">Phone numbers</td>
+                        <td style="padding:6px 0 0 0;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:11px;color:#18181b;border-top:1px solid #eef0f3;">{{ report.email.phone_numbers | join(', ') }}</td>
+                      </tr>
+                      {% endif %}
+                      {% if report.email.crypto_addresses %}
+                      <tr>
+                        <td style="padding:6px 8px 0 0;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:11px;color:#71717a;border-top:1px solid #eef0f3;">Crypto wallets</td>
+                        <td style="padding:6px 0 0 0;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:11px;color:#991b1b;word-break:break-all;border-top:1px solid #eef0f3;">{{ report.email.crypto_addresses | join(', ') }}</td>
+                      </tr>
+                      {% endif %}
+                      {% if report.email.unicode_anomalies %}
+                      <tr>
+                        <td style="padding:6px 8px 0 0;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:11px;color:#71717a;border-top:1px solid #eef0f3;">Unicode anomalies</td>
+                        <td style="padding:6px 0 0 0;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:11px;color:#991b1b;border-top:1px solid #eef0f3;">{{ report.email.unicode_anomalies | join('; ') }}</td>
+                      </tr>
+                      {% endif %}
+                    </table>
+
+                    {% if report.email.attachments %}
+                    <div style="margin-bottom:12px;">
+                      <div style="font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:10px;color:#71717a;margin-bottom:6px;">attachments</div>
+                      {% for att in report.email.attachments %}
+                      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#f9fafb" style="background-color:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;margin-bottom:6px;">
+                        <tr>
+                          <td style="padding:8px 12px;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:10.5px;color:#3f3f46;word-break:break-all;line-height:1.5;">
+                            <span style="color:#111318;font-weight:500;">{{ att.filename }}</span> ({{ att.size_bytes }} B, {{ att.detected_type }})<br>
+                            sha256: {{ att.sha256 }}
+                            {% if att.warnings %}<br><span style="color:#991b1b;font-weight:500;">{{ att.warnings | join('; ') }}</span>{% endif %}
+                          </td>
+                        </tr>
+                      </table>
+                      {% endfor %}
+                    </div>
+                    {% endif %}
+
+                    <!-- IOC Copy Block -->
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#f4f5f7" style="background-color:#f4f5f7;border:1px solid #e2e5ea;border-radius:8px;">
+                      <tr>
+                        <td style="padding:12px 14px;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:10.5px;line-height:1.7;color:#18181b;word-break:break-all;">
+                          <div><span style="color:#6b7280;">domains:</span> {{ report.iocs.defanged_domains | join(', ') or 'none' }}</div>
+                          <div><span style="color:#6b7280;">ips:    </span> {{ report.iocs.ips | join(', ') or 'none' }}</div>
+                          <div><span style="color:#6b7280;">urls:   </span> {{ report.iocs.defanged_urls | join(', ') or 'none' }}</div>
+                          {% if report.iocs.sha256_hashes %}
+                          <div><span style="color:#6b7280;">hashes: </span> {{ report.iocs.sha256_hashes | join('; ') }}</div>
+                          {% endif %}
+                        </td>
+                      </tr>
+                    </table>
+
+                    {% if report.signals %}
+                    <div style="margin-top:16px;padding-top:12px;border-top:1px solid #eef0f3;">
+                      <div style="font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:10px;color:#71717a;margin-bottom:6px;">score breakdown</div>
+                      {% for sig in report.signals %}
+                      <div style="font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:10.5px;line-height:1.65;color:#3f3f46;">
+                        <span style="font-weight:600;color:{% if sig.severity in ['critical', 'high'] %}#b91c1c{% elif sig.severity == 'medium' %}#b45309{% else %}#52525b{% endif %};">[{{ sig.severity | upper }} +{{ sig.score_delta }}]</span> {{ sig.technical_detail }}
+                      </div>
+                      {% endfor %}
+                    </div>
+                    {% endif %}
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Minimal Monospace Footer -->
+          <tr>
+            <td align="center" style="padding:18px 12px 4px 12px;font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:10.5px;line-height:1.7;color:#71717a;letter-spacing:0.03em;">
+              checkyourspam.online &middot; non-commercial automated analysis &middot; raw email purged after processing<br>
+              analysis-report.json attached &middot; advisory only &middot; summary: {% if report.ai.used_fallback %}deterministic fallback{% else %}gemini (store=false){% endif %}
+            </td>
+          </tr>
+
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>

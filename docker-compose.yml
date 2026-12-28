@@ -1,0 +1,118 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
+    networks:
+      - app_net
+    depends_on:
+      api:
+        condition: service_healthy
+    mem_limit: 128m
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --appendonly no --maxmemory 128mb --maxmemory-policy allkeys-lru
+    networks:
+      - app_net
+    mem_limit: 192m
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 60s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+      start_interval: 3s
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./data:/data
+    networks:
+      - app_net
+    depends_on:
+      redis:
+        condition: service_healthy
+    mem_limit: 512m
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 60s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+      start_interval: 3s
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    command: arq app.worker.WorkerSettings
+    env_file: .env
+    volumes:
+      - ./data:/data
+    networks:
+      - app_net
+    depends_on:
+      redis:
+        condition: service_healthy
+      renderer:
+        condition: service_healthy
+    mem_limit: 1g
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+
+  renderer:
+    build:
+      context: ./renderer
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      RENDERER_TOKEN: ${RENDERER_TOKEN}
+      MAX_CONCURRENT_PAGES: ${MAX_CONCURRENT_PAGES:-3}
+      HOME: /tmp
+      XDG_CONFIG_HOME: /tmp
+      XDG_CACHE_HOME: /tmp
+    networks:
+      - app_net
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,size=256m
+    shm_size: 1gb
+    mem_limit: 3g
+    cpus: 2.5
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3)"]
+      interval: 60s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+      start_interval: 3s
+
+networks:
+  app_net:
+    driver: bridge

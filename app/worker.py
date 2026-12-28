@@ -1,0 +1,323 @@
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from arq import cron
+from arq.connections import RedisSettings
+
+from app.analyzers.ai_analyst import run_ai_analysis
+from app.analyzers.email_parser import parse_email, prioritize_links
+from app.analyzers.osint import (
+    run_osint_checks,
+    sync_openphish_feed,
+    sync_urlhaus_feed,
+)
+from app.analyzers.scoring import build_iocs, compute_risk_score, merge_ai_score
+from app.analyzers.screenshot_client import capture_screenshots
+from app.analyzers.url_analyzer import analyze_url
+from app.config import get_settings
+from app.models import AnalysisReport, OSINTResult
+from app.reporting.mailer import send_report_email
+from app.reporting.renderer import render_report_emails
+from app.security import hash_identifier
+from app.storage import Storage
+
+settings = get_settings()
+
+logging.basicConfig(
+    level=getattr(logging, settings.log_level.upper(), logging.INFO),
+    format="%(asctime)s %(levelname)s %(name)s %(message)s",
+)
+logger = logging.getLogger("email_analyzer.worker")
+
+
+def _select_screenshot_urls(url_analyses: list[Any], max_count: int) -> list[str]:
+    """Choose the highest-value unique landing URLs to screenshot."""
+    def priority(ua: Any) -> tuple[int, int]:
+        score = 0
+        if ua.safe_browsing_threats or ua.openphish_match or ua.urlhaus_match:
+            score += 100
+        if ua.domain_intel and ua.domain_intel.lookalike_brand:
+            score += 60
+        if ua.domain_intel and ua.domain_intel.age_days is not None and ua.domain_intel.age_days < 30:
+            score += 40
+        if ua.anchor_mismatch or ua.has_credentials_in_url or ua.is_ip_literal:
+            score += 30
+        if ua.source == "qr_code":
+            score += 25
+        if ua.error:
+            score -= 50
+        return (-score, 0)
+
+    seen: set[str] = set()
+    selected: list[str] = []
+    for ua in sorted(url_analyses, key=priority):
+        candidate = ua.final_url or ua.original_url
+        if not candidate or candidate in seen or ua.error and "blocked" in ua.error:
+            continue
+        seen.add(candidate)
+        selected.append(candidate)
+        if len(selected) >= max_count:
+            break
+    return selected
+
+
+async def run_analysis_pipeline(
+    job_id: str,
+    raw_bytes: bytes,
+    envelope_from: str,
+    storage: Storage | None = None,
+    enable_network: bool = True,
+    enable_screenshots: bool = True,
+    enable_ai: bool = True,
+) -> AnalysisReport:
+    """Execute the full analysis pipeline for a raw RFC822 email message."""
+    start = time.monotonic()
+    parsed = parse_email(raw_bytes, envelope_from)
+
+    # Prioritize suspicious/CTA/QR/PDF links and filter footer noise before capping
+    capped_links = prioritize_links(parsed.links, settings.max_links_per_email)
+
+    # Analyze URLs concurrently (redirects, RDAP, DNS, TLS, lookalike checks)
+    if capped_links:
+        url_analyses = list(
+            await asyncio.gather(
+                *[
+                    analyze_url(
+                        link,
+                        storage=storage,
+                        enable_network=enable_network,
+                        cache_ttl_seconds=settings.rdap_cache_ttl_seconds,
+                        timeout_seconds=settings.http_timeout_seconds,
+                        max_hops=settings.max_redirect_hops,
+                        tldextract_cache_dir=settings.tldextract_cache_dir,
+                    )
+                    for link in capped_links
+                ]
+            )
+        )
+    else:
+        url_analyses = []
+
+    # OSINT checks (local feeds + Google Safe Browsing + AbuseIPDB + optional URLhaus API)
+    if enable_network and storage is not None:
+        osint = await run_osint_checks(
+            parsed=parsed,
+            url_analyses=url_analyses,
+            storage=storage,
+            settings=settings,
+        )
+    else:
+        osint = OSINTResult()
+
+    # Sandboxed screenshots via isolated Playwright renderer
+    if enable_network and enable_screenshots and url_analyses:
+        target_urls = _select_screenshot_urls(
+            url_analyses, max_count=settings.max_screenshots_per_email
+        )
+        if target_urls:
+            shots = await capture_screenshots(
+                urls=target_urls,
+                renderer_url=settings.renderer_url,
+                renderer_token=settings.renderer_token,
+                timeout_seconds=settings.renderer_timeout_seconds,
+            )
+            shot_map = {s.url: s for s in shots}
+            for ua in url_analyses:
+                key = ua.final_url or ua.original_url
+                if key in shot_map:
+                    ua.screenshot = shot_map[key]
+
+    # Deterministic scoring
+    risk_score, verdict, verdict_label, signals, has_confirmed_ti = compute_risk_score(
+        parsed=parsed,
+        url_analyses=url_analyses,
+        osint=osint,
+    )
+
+    # Multimodal AI analysis (Gemini 3.8 Flash) with deterministic fallback
+    if enable_ai:
+        ai_result = await run_ai_analysis(
+            parsed=parsed,
+            url_analyses=url_analyses,
+            osint=osint,
+            signals=signals,
+            base_score=risk_score,
+            verdict=verdict,
+            settings=settings,
+        )
+    else:
+        from app.analyzers.ai_analyst import build_fallback_ai_analysis
+
+        ai_result = build_fallback_ai_analysis(
+            parsed=parsed,
+            url_analyses=url_analyses,
+            signals=signals,
+            verdict=verdict,
+        )
+
+    final_score, final_verdict, final_label, merged_signals = merge_ai_score(
+        base_score=risk_score,
+        signals=signals,
+        ai_analysis=ai_result,
+        has_confirmed_threat_intel=has_confirmed_ti,
+    )
+
+    iocs = build_iocs(parsed=parsed, url_analyses=url_analyses, osint=osint)
+    processing_ms = int((time.monotonic() - start) * 1000)
+
+    return AnalysisReport(
+        job_id=job_id,
+        analyzed_at=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
+        verdict=final_verdict,
+        verdict_label=final_label,
+        risk_score=final_score,
+        email=parsed,
+        url_analyses=url_analyses,
+        osint=osint,
+        signals=merged_signals,
+        ai=ai_result,
+        iocs=iocs,
+        processing_ms=processing_ms,
+    )
+
+
+async def analyze_email(
+    ctx: dict[str, Any],
+    job_id: str,
+    envelope_from: str,
+    envelope_to: str,
+    spool_path: str,
+    outer_message_id: str = "",
+) -> dict[str, Any]:
+    storage: Storage = ctx["storage"]
+    sender_hash = hash_identifier(envelope_from)
+    spool_file = Path(spool_path)
+
+    try:
+        if not spool_file.exists():
+            logger.error("Spool file missing for job=%s path=%s", job_id, spool_path)
+            await storage.log_job(job_id=job_id, sender_hash=sender_hash, status="missing_spool")
+            return {"status": "error", "reason": "missing_spool"}
+
+        raw_bytes = spool_file.read_bytes()
+        report = await run_analysis_pipeline(
+            job_id=job_id,
+            raw_bytes=raw_bytes,
+            envelope_from=envelope_from,
+            storage=storage,
+            enable_network=True,
+            enable_screenshots=True,
+            enable_ai=True,
+        )
+
+        subject, html_body, text_body, json_bytes, inline_images = render_report_emails(report)
+        await send_report_email(
+            to_address=envelope_from,
+            subject=subject,
+            html_body=html_body,
+            text_body=text_body,
+            json_report_bytes=json_bytes,
+            inline_images=inline_images,
+            settings=settings,
+            in_reply_to=outer_message_id,
+        )
+
+        await storage.log_job(
+            job_id=job_id,
+            sender_hash=sender_hash,
+            status="completed",
+            verdict=report.verdict,
+            risk_score=report.risk_score,
+            processing_ms=report.processing_ms,
+        )
+        logger.info(
+            "Completed job=%s verdict=%s score=%d ms=%d",
+            job_id,
+            report.verdict,
+            report.risk_score,
+            report.processing_ms,
+        )
+        return {
+            "status": "completed",
+            "verdict": report.verdict,
+            "risk_score": report.risk_score,
+        }
+    except Exception:
+        logger.exception("Failed processing job=%s", job_id)
+        await storage.log_job(job_id=job_id, sender_hash=sender_hash, status="failed")
+        raise
+    finally:
+        # Always purge raw submitted email from disk after processing
+        try:
+            spool_file.unlink(missing_ok=True)
+        except Exception:
+            logger.warning("Could not delete spool file %s", spool_file)
+
+
+async def sync_threat_feeds(ctx: dict[str, Any]) -> dict[str, int]:
+    storage: Storage = ctx["storage"]
+    openphish_count = await sync_openphish_feed(storage)
+    urlhaus_count = await sync_urlhaus_feed(storage)
+    logger.info("Synced feeds: openphish=%d urlhaus=%d", openphish_count, urlhaus_count)
+    return {"openphish": openphish_count, "urlhaus": urlhaus_count}
+
+
+async def cleanup_job(ctx: dict[str, Any]) -> dict[str, int]:
+    storage: Storage = ctx["storage"]
+    deleted_cache = await storage.cleanup_expired()
+
+    removed_spool = 0
+    cutoff = time.time() - (settings.retention_hours * 3600)
+    if settings.spool_dir.exists():
+        for entry in settings.spool_dir.glob("*.eml"):
+            try:
+                if entry.stat().st_mtime < cutoff:
+                    entry.unlink(missing_ok=True)
+                    removed_spool += 1
+            except Exception:
+                continue
+
+    logger.info("Cleanup complete: cache_deleted=%d spool_removed=%d", deleted_cache, removed_spool)
+    return {"cache_deleted": deleted_cache, "spool_removed": removed_spool}
+
+
+async def on_startup(ctx: dict[str, Any]) -> None:
+    settings.data_dir.mkdir(parents=True, exist_ok=True)
+    settings.spool_dir.mkdir(parents=True, exist_ok=True)
+    settings.tldextract_cache_dir.mkdir(parents=True, exist_ok=True)
+
+    storage = Storage(settings.db_path)
+    await storage.init()
+    ctx["storage"] = storage
+
+    # Best-effort initial threat feed sync on startup
+    try:
+        await sync_threat_feeds(ctx)
+    except Exception:
+        logger.warning("Initial threat feed sync failed; will retry on schedule.")
+
+
+async def on_shutdown(ctx: dict[str, Any]) -> None:
+    storage: Storage | None = ctx.get("storage")
+    if storage is not None:
+        await storage.close()
+
+
+class WorkerSettings:
+    functions = [analyze_email, sync_threat_feeds, cleanup_job]
+    cron_jobs = [
+        cron(sync_threat_feeds, hour={0, 6, 12, 18}, minute=15),
+        cron(cleanup_job, minute=30),
+    ]
+    on_startup = on_startup
+    on_shutdown = on_shutdown
+    redis_settings = RedisSettings.from_dsn(settings.redis_url)
+    max_jobs = 4
+    job_timeout = 120
+    keep_result = 300

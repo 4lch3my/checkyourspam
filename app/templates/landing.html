@@ -1,0 +1,1144 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Forward a suspicious email to check@checkyourspam.online and receive a clear, sandboxed verdict in minutes. Free, private, non-commercial.">
+    <title>checkyourspam — Email Analyzer</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        html {
+            scrollbar-gutter: stable;
+        }
+
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            min-height: 100vh;
+            background-color: #08090c;
+            color: #f3f4f6;
+            overflow-x: hidden;
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+        }
+
+        /* Subtle vignette background */
+        .vignette {
+            background: radial-gradient(circle at 50% 50%, transparent 20%, rgba(8, 9, 12, 0.75) 100%);
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        /* Clickable Project Box (Frosted Glass + Cursor Spotlight Glow) */
+        .project-card {
+            position: relative;
+            overflow: hidden;
+            background: rgba(12, 12, 16, 0.5);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1),
+                        border-color 0.3s cubic-bezier(0.16, 1, 0.3, 1),
+                        background-color 0.3s cubic-bezier(0.16, 1, 0.3, 1),
+                        box-shadow 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+            --mouse-x: 50%;
+            --mouse-y: 50%;
+        }
+
+        /* Radial glow around the cursor inside the box */
+        .project-card::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            border-radius: inherit;
+            background: radial-gradient(
+                360px circle at var(--mouse-x) var(--mouse-y),
+                rgba(255, 255, 255, 0.08),
+                transparent 65%
+            );
+            opacity: 0;
+            transition: opacity 0.3s ease;
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        /* Subtle glowing border highlight following the cursor */
+        .project-card::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+            border-radius: inherit;
+            padding: 1px;
+            background: radial-gradient(
+                240px circle at var(--mouse-x) var(--mouse-y),
+                rgba(255, 255, 255, 0.32),
+                transparent 70%
+            );
+            -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+            -webkit-mask-composite: xor;
+            mask-composite: exclude;
+            opacity: 0;
+            transition: opacity 0.3s ease;
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        .project-card:hover {
+            transform: translateY(-4px);
+            border-color: rgba(255, 255, 255, 0.16);
+            background: rgba(16, 17, 23, 0.68);
+            box-shadow: 0 14px 40px -10px rgba(0, 0, 0, 0.65);
+        }
+
+        .project-card:hover::before,
+        .project-card:hover::after {
+            opacity: 1;
+        }
+
+        .project-card > * {
+            position: relative;
+            z-index: 1;
+        }
+
+        /* Non-lifting static frosted panel */
+        .frosted-panel {
+            background: rgba(12, 12, 16, 0.5);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.06);
+        }
+
+        /* Highlighted primary focal panel for How It Works */
+        .how-it-works-panel {
+            position: relative;
+            overflow: hidden;
+            background: rgba(18, 20, 27, 0.84);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            box-shadow:
+                0 24px 70px -14px rgba(0, 0, 0, 0.85),
+                0 0 0 1px rgba(255, 255, 255, 0.04),
+                inset 0 1px 0 rgba(255, 255, 255, 0.18);
+        }
+
+        .how-it-works-panel::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background: radial-gradient(
+                680px circle at 50% 0%,
+                rgba(255, 255, 255, 0.075),
+                transparent 65%
+            );
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        .how-it-works-panel > * {
+            position: relative;
+            z-index: 1;
+        }
+
+        /* External arrow hover animation */
+        .ext-arrow {
+            display: inline-block;
+            transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+
+        .project-card:hover .ext-arrow,
+        .ext-link:hover .ext-arrow {
+            transform: translate(2px, -2px);
+        }
+
+        /* Search / address input styling */
+        .search-input {
+            background: rgba(12, 12, 16, 0.6);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            transition: border-color 0.2s ease, background 0.2s ease;
+        }
+
+        .search-input:focus-within {
+            border-color: rgba(255, 255, 255, 0.25);
+            background: rgba(255, 255, 255, 0.03);
+        }
+
+        :root {
+            --bg-base: #08090c;
+            --bg-surface: #111114;
+            --bg-elevated: #141418;
+            --border-hairline: rgba(255, 255, 255, 0.08);
+            --border-hover: rgba(255, 255, 255, 0.16);
+            --text-primary: #f4f4f5;
+            --text-secondary: #a1a1aa;
+            --text-muted: #71717a;
+        }
+
+        .hairline {
+            border-color: var(--border-hairline);
+        }
+
+        .sticky-bar {
+            background-color: rgba(8, 9, 12, 0.85);
+            -webkit-backdrop-filter: blur(12px);
+            backdrop-filter: blur(12px);
+        }
+
+        /* Subtle custom scrollbars (from ThreatFeed.html) */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(113, 113, 122, 0.3);
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(113, 113, 122, 0.5);
+        }
+
+        /* Subtle live status pulse (exact ThreatFeed.html keyframes) */
+        @keyframes liveDotFade {
+            0%, 100% {
+                opacity: 1;
+                box-shadow: 0 0 6px rgba(16, 185, 129, 0.65);
+            }
+            50% {
+                opacity: 0.2;
+                box-shadow: 0 0 2px rgba(16, 185, 129, 0.15);
+            }
+        }
+
+        .live-dot-pulse {
+            animation: liveDotFade 2.2s ease-in-out infinite;
+        }
+
+        /* Guide tabs */
+        .guide-tab {
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            color: #a1a1aa;
+            transition: color 0.2s ease, border-color 0.2s ease, background-color 0.2s ease;
+        }
+        .guide-tab:hover {
+            color: #f4f4f5;
+            border-color: rgba(255, 255, 255, 0.2);
+        }
+        .guide-tab.active {
+            color: #ffffff;
+            border-color: rgba(255, 255, 255, 0.3);
+            background: rgba(255, 255, 255, 0.09);
+        }
+        .guide-panels-stack {
+            display: grid;
+        }
+        .guide-panel {
+            grid-area: 1 / 1;
+            visibility: hidden;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.15s ease;
+        }
+        .guide-panel.active {
+            visibility: visible;
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        /* Collapsible technical checks dropdown */
+        .checks-body {
+            display: none;
+        }
+        .checks-body.open {
+            display: block;
+        }
+        .chevron {
+            display: inline-block;
+            transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        .chevron.rotated {
+            transform: rotate(180deg);
+        }
+
+        /* Privacy modal backdrop */
+        .modal-backdrop {
+            background: rgba(8, 9, 12, 0.72);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.25s ease;
+        }
+        .modal-backdrop.open {
+            opacity: 1;
+            pointer-events: auto;
+        }
+        .modal-card {
+            background: rgba(12, 13, 18, 0.92);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+            transform: translateY(8px) scale(0.985);
+            transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        .modal-backdrop.open .modal-card {
+            transform: translateY(0) scale(1);
+        }
+    </style>
+</head>
+<body class="relative select-text text-zinc-300 flex flex-col min-h-screen">
+
+    <!-- Signature Floating Dots Background -->
+    <canvas id="dotsCanvas" class="fixed inset-0 w-full h-full z-0 pointer-events-none"></canvas>
+    <div class="vignette"></div>
+
+    <!-- Floating Header (peter-stewart.com/projects/ layout) -->
+    <header class="fixed top-0 left-0 right-0 z-20 flex items-center justify-between px-6 sm:px-12 py-6 sm:py-8">
+        <a href="https://peter-stewart.com/" aria-label="Peter Stewart Home" title="peter-stewart.com" class="text-sm font-mono font-medium tracking-tight text-zinc-400 hover:text-zinc-100 transition-colors whitespace-nowrap py-1.5 px-1 -ml-1 select-none focus:outline-none">
+            ps.
+        </a>
+        <a href="https://peter-stewart.com/projects/" target="_blank" rel="noopener noreferrer" class="ext-link font-mono text-xs text-zinc-400 hover:text-zinc-100 transition-colors inline-flex items-center gap-1 whitespace-nowrap">
+            <span>more projects</span>
+            <span class="ext-arrow text-zinc-500">&nearr;</span>
+        </a>
+    </header>
+
+    <!-- Main Content Container -->
+    <main class="relative z-10 max-w-[1400px] mx-auto w-full flex-1 pt-28 pb-16 px-6 sm:px-12">
+
+        <!-- Top Hero Bar (peter-stewart.com/projects/ placement) -->
+        <section class="mb-10 flex flex-col sm:flex-row sm:items-end justify-between gap-6">
+            <div>
+                <h1 class="text-3xl sm:text-4xl font-light tracking-tight text-zinc-100 mb-2">checkyourspam</h1>
+                <p class="font-mono text-[13px] text-zinc-500">
+                    forward a suspicious email. get a sandboxed verdict in minutes.
+                </p>
+            </div>
+            <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-[10.5px] text-zinc-500 shrink-0 sm:pb-1">
+                <span><strong id="statTotal" class="text-zinc-300 font-normal">&mdash;</strong> analyzed</span>
+                <span class="text-zinc-700">/</span>
+                <span><strong id="statHigh" class="text-zinc-300 font-normal">&mdash;</strong> high risk</span>
+                <span class="text-zinc-700">/</span>
+                <span><strong id="statCaution" class="text-zinc-300 font-normal">&mdash;</strong> caution</span>
+                <span class="text-zinc-700">/</span>
+                <span><strong id="statSafe" class="text-zinc-300 font-normal">&mdash;</strong> low risk</span>
+            </div>
+        </section>
+
+        <!-- Plain-English Centered Intro -->
+        <section class="max-w-3xl mx-auto text-center mb-7 px-2">
+            <p class="text-[14px] sm:text-[15px] font-light text-zinc-300 leading-relaxed">
+                Not sure if an email is real or a scam? Forward it to us instead of clicking any links &mdash; we test it safely on our server and reply in minutes with a clear <strong class="text-zinc-100 font-medium">Safe</strong>, <strong class="text-zinc-100 font-medium">Suspicious</strong>, or <strong class="text-zinc-100 font-medium">High Risk</strong> verdict.
+            </p>
+        </section>
+
+        <!-- Layer 1: Main Focus Card (How It Works + Action Bar + Sample Report) -->
+        <section class="max-w-4xl mx-auto mb-6">
+            <div class="how-it-works-panel rounded-xl p-5 sm:p-7">
+                <h2 class="text-xl sm:text-2xl font-medium text-white tracking-tight mb-4">How it works</h2>
+
+                <!-- Centered Primary Action Bar -->
+                <div class="mb-6 flex justify-center">
+                    <div id="stepAddressBar" class="search-input flex flex-col sm:flex-row items-center justify-center gap-2.5 sm:gap-3.5 rounded-lg px-4 py-2 w-full sm:w-fit max-w-full transition-colors">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                            <span class="hidden sm:inline-block font-mono text-[10.5px] uppercase tracking-wider text-zinc-400 shrink-0">Send to</span>
+                            <span class="font-mono text-[13px] sm:text-[14px] text-white font-medium whitespace-nowrap select-all">check@checkyourspam.online</span>
+                        </div>
+                        <div class="flex items-center gap-2 shrink-0">
+                            <button id="stepCopyBtn" type="button" class="shrink-0 inline-flex items-center gap-1.5 font-mono text-[11px] text-zinc-200 bg-white/[0.08] hover:bg-white/[0.15] border border-white/[0.12] rounded px-3 py-1.5 transition-all duration-200 focus:outline-none">
+                                <span>copy</span>
+                            </button>
+                            <a id="openMailBtn" href="mailto:check@checkyourspam.online?subject=Check%20this%20email" class="ext-link shrink-0 inline-flex items-center gap-1 font-mono text-[11px] text-zinc-300 hover:text-white bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.09] rounded px-2.5 py-1.5 transition-colors focus:outline-none">
+                                <span>open mail</span>
+                                <span class="ext-arrow text-zinc-400">&nearr;</span>
+                            </a>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Balanced 1-2-3 Plain-English Steps -->
+                <ol class="grid grid-cols-1 md:grid-cols-3 gap-3.5 pb-6 border-b border-white/[0.06]">
+                    <li class="rounded-lg bg-white/[0.035] border border-white/[0.09] p-3.5 sm:p-4">
+                        <div class="flex items-center gap-2.5 mb-2">
+                            <span class="w-6 h-6 rounded-md bg-white/[0.1] border border-white/[0.18] text-white font-mono text-[11px] font-medium flex items-center justify-center shrink-0">1</span>
+                            <span class="text-[14.5px] font-medium text-zinc-100">Forward the email</span>
+                        </div>
+                        <p class="text-[12.5px] sm:text-[13px] font-light text-zinc-300 leading-relaxed">
+                            Send the suspicious message to the address above (regular forward or as an attachment).
+                        </p>
+                    </li>
+                    <li class="rounded-lg bg-white/[0.035] border border-white/[0.09] p-3.5 sm:p-4">
+                        <div class="flex items-center gap-2.5 mb-2">
+                            <span class="w-6 h-6 rounded-md bg-white/[0.1] border border-white/[0.18] text-white font-mono text-[11px] font-medium flex items-center justify-center shrink-0">2</span>
+                            <span class="text-[14.5px] font-medium text-zinc-100">We test it safely</span>
+                        </div>
+                        <p class="text-[12.5px] sm:text-[13px] font-light text-zinc-300 leading-relaxed">
+                            We inspect the sender, hidden links, QR codes, and files without putting your device at risk.
+                        </p>
+                    </li>
+                    <li class="rounded-lg bg-white/[0.035] border border-white/[0.09] p-3.5 sm:p-4">
+                        <div class="flex items-center gap-2.5 mb-2">
+                            <span class="w-6 h-6 rounded-md bg-white/[0.1] border border-white/[0.18] text-white font-mono text-[11px] font-medium flex items-center justify-center shrink-0">3</span>
+                            <span class="text-[14.5px] font-medium text-zinc-100">Get a clear reply</span>
+                        </div>
+                        <p class="text-[12.5px] sm:text-[13px] font-light text-zinc-300 leading-relaxed">
+                            Receive a plain-English verdict, a safe link screenshot, and technical details in minutes.
+                        </p>
+                    </li>
+                </ol>
+
+                <!-- Always-Visible Preview: What You Get Back -->
+                <div class="pt-5">
+                    <div class="flex flex-wrap items-baseline justify-between gap-2 mb-3.5">
+                        <div>
+                            <h3 class="text-[15px] sm:text-[16px] font-medium text-zinc-100">What you get back</h3>
+                            <p class="text-[12.5px] font-light text-zinc-400 mt-0.5">Every reply starts with a clear verdict and safe link preview, followed by technical details for IT teams.</p>
+                        </div>
+                        <span class="font-mono text-[10.5px] text-zinc-400 border border-white/[0.1] rounded px-2 py-0.5 shrink-0">Example reply</span>
+                    </div>
+                    <div class="rounded-lg bg-[#0a0b0f] border border-white/[0.08] overflow-hidden">
+                        <div class="flex items-center justify-between px-4 py-2 border-b border-white/[0.06] bg-white/[0.02]">
+                            <div class="flex items-center gap-1.5">
+                                <span class="w-2.5 h-2.5 rounded-full bg-zinc-700"></span>
+                                <span class="w-2.5 h-2.5 rounded-full bg-zinc-700"></span>
+                                <span class="w-2.5 h-2.5 rounded-full bg-zinc-700"></span>
+                            </div>
+                            <span class="font-mono text-[11px] text-zinc-400">Sample reply email &mdash; light theme preview</span>
+                        </div>
+                        <div class="p-4 sm:p-5 bg-[#f6f7f9] text-[#18181b]">
+                            <div class="max-w-xl mx-auto space-y-3 font-sans">
+                                <div class="flex items-center justify-between text-xs font-mono text-[#71717a] px-0.5">
+                                    <span class="font-medium text-[#111318]">checkyourspam.</span>
+                                    <span>2026-12-28 &middot; a4f91c2b</span>
+                                </div>
+                                <div class="rounded-lg bg-white border border-[#e4e6eb] p-4">
+                                    <div class="flex items-center justify-between mb-2.5">
+                                        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-[#fef2f2] border border-[#fecaca] font-mono text-[11px] font-medium text-[#991b1b]">
+                                            <span class="w-1.5 h-1.5 rounded-full bg-[#dc2626]"></span>High Risk
+                                        </span>
+                                        <span class="font-mono text-[11px] text-[#52525b] border border-[#d4d4d8] rounded px-2 py-0.5">Phishing</span>
+                                    </div>
+                                    <div class="flex items-baseline justify-between gap-3">
+                                        <div class="text-base font-medium text-[#111318]">High risk &mdash; likely phishing or scam</div>
+                                        <div class="font-mono text-base text-[#111318] shrink-0">92 <span class="text-xs text-[#71717a]">/ 100</span></div>
+                                    </div>
+                                    <p class="mt-2 text-sm text-[#3f3f46] leading-relaxed">Do not click links or enter credentials. The destination mimics a login page on a domain created 2 days ago.</p>
+                                </div>
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                    <div class="rounded-lg bg-white border border-[#e4e6eb] p-3.5">
+                                        <div class="font-mono text-[11px] text-[#71717a] mb-1">No. 01 &middot; Guidance</div>
+                                        <div class="text-sm font-medium text-[#111318] mb-1">Recommended actions</div>
+                                        <div class="text-xs text-[#3f3f46] leading-relaxed">01 Delete &amp; report phishing<br>02 Open official site directly</div>
+                                    </div>
+                                    <div class="rounded-lg bg-white border border-[#e4e6eb] p-3.5">
+                                        <div class="font-mono text-[11px] text-[#71717a] mb-1">No. 04 &middot; Technical forensics</div>
+                                        <div class="text-sm font-medium text-[#111318] mb-1">Headers &amp; IOCs</div>
+                                        <div class="font-mono text-[11px] text-[#991b1b] leading-relaxed">SPF: FAIL &middot; DMARC: FAIL<br><span class="text-[#52525b]">hxxps://paypa1-ex[.]xyz</span></div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Layer 2: How to Forward from Your Email App -->
+        <section class="max-w-4xl mx-auto mb-6">
+            <div class="frosted-panel rounded-xl p-5 sm:p-6">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+                    <div>
+                        <h3 class="text-[15px] sm:text-[16px] font-medium text-zinc-100">How to forward from your email app</h3>
+                        <p class="text-[12.5px] font-light text-zinc-400 mt-0.5">Regular Forward works fine &mdash; forwarding as an attachment just lets us verify the original sender even more deeply.</p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1.5 shrink-0 font-mono text-[11px]">
+                        <button type="button" class="guide-tab active rounded px-2.5 py-1" data-tab="gmail">Gmail</button>
+                        <button type="button" class="guide-tab rounded px-2.5 py-1" data-tab="outlook">Outlook</button>
+                        <button type="button" class="guide-tab rounded px-2.5 py-1" data-tab="apple">Apple Mail</button>
+                    </div>
+                </div>
+
+                <div class="guide-panels-stack">
+                    <!-- Tab 1: Gmail (Verified REAL behavior: Inbox list checkbox + top toolbar ⋮ -> Forward as attachment) -->
+                    <div id="tab-gmail" class="guide-panel active">
+                        <div class="h-full flex flex-col rounded-lg bg-[#0a0b0f] border border-white/[0.08] overflow-hidden">
+                            <div class="flex items-center justify-between px-4 py-2.5 border-b border-white/[0.06] bg-white/[0.02]">
+                                <div class="flex items-center gap-1.5">
+                                    <span class="w-2.5 h-2.5 rounded-full bg-zinc-700"></span>
+                                    <span class="w-2.5 h-2.5 rounded-full bg-zinc-700"></span>
+                                    <span class="w-2.5 h-2.5 rounded-full bg-zinc-700"></span>
+                                </div>
+                                <span class="font-mono text-[11px] text-zinc-400">Gmail (web / desktop) &mdash; illustrative guide</span>
+                            </div>
+                            <div class="p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-5 gap-5 items-center">
+                                <div class="lg:col-span-3 rounded-lg bg-[#11131a] border border-white/[0.08] p-4 relative">
+                                    <!-- Top Inbox Toolbar -->
+                                    <div class="flex items-center gap-3 pb-3 mb-3 border-b border-white/[0.06] text-xs text-zinc-400">
+                                        <span class="w-4 h-4 rounded border border-emerald-400/70 bg-emerald-500/20 text-emerald-300 flex items-center justify-center text-[10px]">&#10003;</span>
+                                        <span class="px-2 py-0.5 rounded bg-white/[0.04] border border-white/[0.06]">Archive</span>
+                                        <span class="px-2 py-0.5 rounded bg-white/[0.04] border border-white/[0.06]">Delete</span>
+                                        <span class="px-2.5 py-0.5 rounded bg-white/[0.12] border border-white/[0.3] text-zinc-100 font-bold" title="More menu">&vellip;</span>
+                                    </div>
+                                    <!-- Inbox Rows -->
+                                    <div class="space-y-2 text-xs">
+                                        <div class="flex items-center gap-2.5 px-2.5 py-2 rounded bg-white/[0.06] border border-white/[0.12]">
+                                            <span class="w-3.5 h-3.5 shrink-0 rounded border border-emerald-400/70 bg-emerald-500/20 text-emerald-300 flex items-center justify-center text-[9px]">&#10003;</span>
+                                            <span class="font-medium text-zinc-100 shrink-0">PayPal Support</span>
+                                            <span class="text-zinc-400 truncate">&mdash; Urgent: Verify your account</span>
+                                        </div>
+                                        <div class="flex items-center gap-2.5 px-2.5 py-2 rounded bg-white/[0.02] border border-white/[0.04] opacity-55">
+                                            <span class="w-3.5 h-3.5 shrink-0 rounded border border-zinc-600"></span>
+                                            <span class="text-zinc-300 shrink-0">GitHub</span>
+                                            <span class="text-zinc-500 truncate">&mdash; Security alert digest</span>
+                                        </div>
+                                    </div>
+                                    <!-- Real Top Toolbar Dropdown -->
+                                    <div class="mt-3 sm:mt-0 sm:absolute sm:left-40 sm:top-12 w-full sm:w-52 rounded-lg bg-[#181b24] border border-white/[0.18] shadow-2xl py-1.5 text-xs">
+                                        <div class="px-3 py-1.5 text-zinc-500">Mark as unread</div>
+                                        <div class="px-3 py-1.5 text-zinc-500">Snooze</div>
+                                        <div class="mx-1.5 my-0.5 px-2.5 py-1.5 rounded bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 font-medium flex items-center justify-between">
+                                            <span>Forward as attachment</span>
+                                            <span class="font-mono">&larr;</span>
+                                        </div>
+                                    </div>
+                                    <!-- Compose footer pill -->
+                                    <div class="mt-5 pt-3 border-t border-white/[0.06] flex flex-wrap items-center gap-2 font-mono text-[11px]">
+                                        <span class="text-zinc-400">To:</span>
+                                        <span class="px-2 py-0.5 rounded bg-white/[0.06] text-zinc-100 border border-white/[0.1]">check@checkyourspam.online</span>
+                                        <span class="px-2 py-0.5 rounded bg-white/[0.04] text-zinc-300 border border-white/[0.08]">suspect.eml</span>
+                                    </div>
+                                </div>
+                                <div class="lg:col-span-2 text-[13px] sm:text-[13.5px] font-light text-zinc-300 leading-relaxed space-y-2.5">
+                                    <p><span class="font-mono text-xs text-zinc-400 mr-2">01</span>From your Gmail inbox list, tick the <strong class="text-zinc-100 font-medium">checkbox</strong> next to the email &mdash; do not open it yet.</p>
+                                    <p><span class="font-mono text-xs text-zinc-400 mr-2">02</span>Click the top toolbar <strong class="text-zinc-100 font-medium">&vellip; (More)</strong> menu (or right-click the row) and pick <strong class="text-zinc-100 font-medium">Forward as attachment</strong>.</p>
+                                    <p class="text-[12px] text-zinc-400">Already opened the email? Click the message&rsquo;s <strong class="text-zinc-200 font-medium">&vellip; &rarr; Download message</strong> to save the <span class="font-mono">.eml</span> file, then attach it to a new email.</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Tab 2: Outlook (Verified REAL behavior: Forward dropdown / ... -> Other reply actions -> Forward as attachment; no Ctrl+Alt+F in New/Web Outlook) -->
+                    <div id="tab-outlook" class="guide-panel">
+                        <div class="h-full flex flex-col rounded-lg bg-[#0a0b0f] border border-white/[0.08] overflow-hidden">
+                            <div class="flex items-center justify-between px-4 py-2.5 border-b border-white/[0.06] bg-white/[0.02]">
+                                <div class="flex items-center gap-1.5">
+                                    <span class="w-2.5 h-2.5 rounded-full bg-zinc-700"></span>
+                                    <span class="w-2.5 h-2.5 rounded-full bg-zinc-700"></span>
+                                    <span class="w-2.5 h-2.5 rounded-full bg-zinc-700"></span>
+                                </div>
+                                <span class="font-mono text-[11px] text-zinc-400">Outlook (web &amp; new Outlook) &mdash; illustrative guide</span>
+                            </div>
+                            <div class="p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-5 gap-5 items-center">
+                                <div class="lg:col-span-3 rounded-lg bg-[#11131a] border border-white/[0.08] p-4">
+                                    <div class="flex flex-wrap items-center gap-2 pb-3 mb-3 border-b border-white/[0.06] text-xs text-zinc-400">
+                                        <span class="px-2.5 py-1 rounded bg-white/[0.04] border border-white/[0.06]">Reply</span>
+                                        <span class="px-2.5 py-1 rounded bg-white/[0.12] border border-white/[0.3] text-zinc-100 font-medium">Forward &#9662;</span>
+                                        <span class="px-2.5 py-1 rounded bg-white/[0.04] border border-white/[0.06]">&bull;&bull;&bull;</span>
+                                    </div>
+                                    <div class="w-full sm:w-56 sm:ml-14 rounded-lg bg-[#181b24] border border-white/[0.18] shadow-2xl py-1.5 text-xs">
+                                        <div class="px-3 py-1.5 text-zinc-500">Forward</div>
+                                        <div class="mx-1.5 my-0.5 px-2.5 py-1.5 rounded bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 font-medium">
+                                            Forward as attachment
+                                        </div>
+                                        <div class="px-3 py-1.5 text-zinc-500">Redirect</div>
+                                    </div>
+                                    <div class="mt-4 pt-3 border-t border-white/[0.06] font-mono text-[11px] text-zinc-400">
+                                        Drag &amp; drop also works: drag any email from your list straight into a new compose window to attach as <span class="text-zinc-200">.eml</span>.
+                                    </div>
+                                </div>
+                                <div class="lg:col-span-2 text-[13px] sm:text-[13.5px] font-light text-zinc-300 leading-relaxed space-y-2.5">
+                                    <p><span class="font-mono text-xs text-zinc-400 mr-2">01</span>Select or open the email in Outlook.</p>
+                                    <p><span class="font-mono text-xs text-zinc-400 mr-2">02</span>Click the small arrow on <strong class="text-zinc-100 font-medium">Forward &#9662;</strong> and pick <strong class="text-zinc-100 font-medium">Forward as attachment</strong> (or <strong class="text-zinc-100 font-medium">&bull;&bull;&bull; &rarr; Other reply actions</strong>).</p>
+                                    <p class="text-[12px] text-zinc-400">Using Classic Outlook for Windows? You can also press <span class="font-mono text-zinc-200">Ctrl+Alt+F</span> directly.</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Tab 3: Apple Mail (Verified REAL macOS menu bar behavior) -->
+                    <div id="tab-apple" class="guide-panel">
+                        <div class="h-full flex flex-col rounded-lg bg-[#0a0b0f] border border-white/[0.08] overflow-hidden">
+                            <div class="flex items-center justify-between px-4 py-2.5 border-b border-white/[0.06] bg-white/[0.02]">
+                                <div class="flex items-center gap-1.5">
+                                    <span class="w-2.5 h-2.5 rounded-full bg-zinc-700"></span>
+                                    <span class="w-2.5 h-2.5 rounded-full bg-zinc-700"></span>
+                                    <span class="w-2.5 h-2.5 rounded-full bg-zinc-700"></span>
+                                </div>
+                                <span class="font-mono text-[11px] text-zinc-400">Apple Mail (macOS) &mdash; illustrative guide</span>
+                            </div>
+                            <div class="p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-5 gap-5 items-center">
+                                <div class="lg:col-span-3 rounded-lg bg-[#11131a] border border-white/[0.08] overflow-hidden">
+                                    <div class="flex items-center gap-4 px-3.5 py-2 bg-white/[0.06] border-b border-white/[0.08] text-xs text-zinc-300">
+                                        <span class="font-semibold text-zinc-100">Mail</span>
+                                        <span>File</span>
+                                        <span>Edit</span>
+                                        <span>View</span>
+                                        <span class="px-2 py-0.5 rounded bg-white/[0.15] text-zinc-100 font-medium">Message</span>
+                                    </div>
+                                    <div class="p-4 flex items-start">
+                                        <div class="ml-20 sm:ml-40 w-56 rounded-lg bg-[#181b24] border border-white/[0.18] shadow-2xl py-1.5 text-xs">
+                                            <div class="px-3 py-1.5 text-zinc-500">Reply</div>
+                                            <div class="px-3 py-1.5 text-zinc-500">Forward</div>
+                                            <div class="mx-1.5 my-0.5 px-2.5 py-1.5 rounded bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 font-medium">
+                                                Forward as Attachment
+                                            </div>
+                                            <div class="px-3 py-1.5 text-zinc-500">Redirect</div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="lg:col-span-2 text-[13px] sm:text-[13.5px] font-light text-zinc-300 leading-relaxed space-y-2.5">
+                                    <p><span class="font-mono text-xs text-zinc-400 mr-2">01</span>Highlight or open the message in Apple Mail on macOS.</p>
+                                    <p><span class="font-mono text-xs text-zinc-400 mr-2">02</span>Open <strong class="text-zinc-100 font-medium">Message &rarr; Forward as Attachment</strong> from the menu bar (or right-click the email).</p>
+                                    <p class="text-[12px] text-zinc-400">On iPhone/iPad Mail, regular Forward works too &mdash; links, screenshots, and AI analysis still run.</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Compact Collapsible Dropdown: What Gets Checked (for technical users) -->
+        <section class="max-w-4xl mx-auto">
+            <div class="frosted-panel rounded-xl overflow-hidden">
+                <button id="checksToggle" type="button" aria-expanded="false" aria-controls="checksBody" class="w-full px-5 sm:px-6 py-3.5 flex items-center justify-between gap-4 text-left hover:bg-white/[0.02] transition-colors focus:outline-none">
+                    <div>
+                        <div class="text-[14.5px] sm:text-[15px] font-medium text-zinc-100">What gets checked</div>
+                        <div class="font-mono text-[11px] text-zinc-400 mt-0.5">Technical details &mdash; 14 automated checks &amp; reference links</div>
+                    </div>
+                    <div class="flex items-center gap-2.5 shrink-0">
+                        <span class="hidden sm:inline-block text-[10px] font-mono text-zinc-400 border border-white/[0.1] rounded px-2 py-0.5">Technical</span>
+                        <span id="checksChevron" class="chevron text-zinc-400 text-base leading-none">&#9662;</span>
+                    </div>
+                </button>
+
+                <div id="checksBody" class="checks-body px-5 sm:px-6 pb-5 pt-2 border-t border-white/[0.06]">
+                    <p class="text-[12px] text-zinc-400 font-light mb-3.5">Click any check below to read the official documentation or reference article.</p>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                        <a href="https://www.cloudflare.com/learning/email-security/dmarc-dkim-spf/" target="_blank" rel="noopener noreferrer" class="project-card rounded-lg p-3 flex flex-col justify-between h-full group">
+                            <div>
+                                <div class="flex items-center justify-between mb-1.5">
+                                    <span class="text-[9.5px] font-mono text-zinc-500">No. 01</span>
+                                    <span class="text-[9.5px] font-mono text-zinc-400 border border-white/[0.08] rounded px-1.5 py-0.5">Auth</span>
+                                </div>
+                                <h3 class="text-[12.5px] font-medium text-zinc-200 group-hover:text-white leading-snug mb-1">SPF / DKIM / DMARC / ARC</h3>
+                                <p class="text-[11.5px] font-light text-zinc-400 leading-snug">Verifies sender authenticity, spoofing protection, and reply-to mismatches.</p>
+                            </div>
+                            <div class="mt-2.5 pt-2 border-t border-white/[0.04] flex items-center justify-between font-mono text-[9.5px] text-zinc-500 group-hover:text-zinc-300 transition-colors">
+                                <span>cloudflare.com/learning</span>
+                                <span class="ext-arrow">&nearr;</span>
+                            </div>
+                        </a>
+
+                        <a href="https://en.wikipedia.org/wiki/URL_redirection" target="_blank" rel="noopener noreferrer" class="project-card rounded-lg p-3 flex flex-col justify-between h-full group">
+                            <div>
+                                <div class="flex items-center justify-between mb-1.5">
+                                    <span class="text-[9.5px] font-mono text-zinc-500">No. 02</span>
+                                    <span class="text-[9.5px] font-mono text-zinc-400 border border-white/[0.08] rounded px-1.5 py-0.5">Links</span>
+                                </div>
+                                <h3 class="text-[12.5px] font-medium text-zinc-200 group-hover:text-white leading-snug mb-1">Redirect Unpacking</h3>
+                                <p class="text-[11.5px] font-light text-zinc-400 leading-snug">Safely follows link shorteners and redirect chains with SSRF protection.</p>
+                            </div>
+                            <div class="mt-2.5 pt-2 border-t border-white/[0.04] flex items-center justify-between font-mono text-[9.5px] text-zinc-500 group-hover:text-zinc-300 transition-colors">
+                                <span>en.wikipedia.org</span>
+                                <span class="ext-arrow">&nearr;</span>
+                            </div>
+                        </a>
+
+                        <a href="https://about.rdap.org/" target="_blank" rel="noopener noreferrer" class="project-card rounded-lg p-3 flex flex-col justify-between h-full group">
+                            <div>
+                                <div class="flex items-center justify-between mb-1.5">
+                                    <span class="text-[9.5px] font-mono text-zinc-500">No. 03</span>
+                                    <span class="text-[9.5px] font-mono text-zinc-400 border border-white/[0.08] rounded px-1.5 py-0.5">WHOIS</span>
+                                </div>
+                                <h3 class="text-[12.5px] font-medium text-zinc-200 group-hover:text-white leading-snug mb-1">RDAP Domain Age</h3>
+                                <p class="text-[11.5px] font-light text-zinc-400 leading-snug">Flags newly registered domains and registrar details via RDAP.</p>
+                            </div>
+                            <div class="mt-2.5 pt-2 border-t border-white/[0.04] flex items-center justify-between font-mono text-[9.5px] text-zinc-500 group-hover:text-zinc-300 transition-colors">
+                                <span>about.rdap.org</span>
+                                <span class="ext-arrow">&nearr;</span>
+                            </div>
+                        </a>
+
+                        <a href="https://www.cloudflare.com/learning/ssl/what-is-tls/" target="_blank" rel="noopener noreferrer" class="project-card rounded-lg p-3 flex flex-col justify-between h-full group">
+                            <div>
+                                <div class="flex items-center justify-between mb-1.5">
+                                    <span class="text-[9.5px] font-mono text-zinc-500">No. 04</span>
+                                    <span class="text-[9.5px] font-mono text-zinc-400 border border-white/[0.08] rounded px-1.5 py-0.5">Infra</span>
+                                </div>
+                                <h3 class="text-[12.5px] font-medium text-zinc-200 group-hover:text-white leading-snug mb-1">DNS &amp; TLS Certificates</h3>
+                                <p class="text-[11.5px] font-light text-zinc-400 leading-snug">Inspects MX, SPF, DMARC records, certificate issuer, and cert age.</p>
+                            </div>
+                            <div class="mt-2.5 pt-2 border-t border-white/[0.04] flex items-center justify-between font-mono text-[9.5px] text-zinc-500 group-hover:text-zinc-300 transition-colors">
+                                <span>cloudflare.com/learning</span>
+                                <span class="ext-arrow">&nearr;</span>
+                            </div>
+                        </a>
+
+                        <a href="https://openphish.com/" target="_blank" rel="noopener noreferrer" class="project-card rounded-lg p-3 flex flex-col justify-between h-full group">
+                            <div>
+                                <div class="flex items-center justify-between mb-1.5">
+                                    <span class="text-[9.5px] font-mono text-zinc-500">No. 05</span>
+                                    <span class="text-[9.5px] font-mono text-zinc-400 border border-white/[0.08] rounded px-1.5 py-0.5">OSINT</span>
+                                </div>
+                                <h3 class="text-[12.5px] font-medium text-zinc-200 group-hover:text-white leading-snug mb-1">OpenPhish Feed</h3>
+                                <p class="text-[11.5px] font-light text-zinc-400 leading-snug">Matches URLs against the locally synced OpenPhish community feed.</p>
+                            </div>
+                            <div class="mt-2.5 pt-2 border-t border-white/[0.04] flex items-center justify-between font-mono text-[9.5px] text-zinc-500 group-hover:text-zinc-300 transition-colors">
+                                <span>openphish.com</span>
+                                <span class="ext-arrow">&nearr;</span>
+                            </div>
+                        </a>
+
+                        <a href="https://urlhaus.abuse.ch/" target="_blank" rel="noopener noreferrer" class="project-card rounded-lg p-3 flex flex-col justify-between h-full group">
+                            <div>
+                                <div class="flex items-center justify-between mb-1.5">
+                                    <span class="text-[9.5px] font-mono text-zinc-500">No. 06</span>
+                                    <span class="text-[9.5px] font-mono text-zinc-400 border border-white/[0.08] rounded px-1.5 py-0.5">Malware</span>
+                                </div>
+                                <h3 class="text-[12.5px] font-medium text-zinc-200 group-hover:text-white leading-snug mb-1">URLhaus (abuse.ch)</h3>
+                                <p class="text-[11.5px] font-light text-zinc-400 leading-snug">Checks active malware URLs synced from abuse.ch (CC0 feed).</p>
+                            </div>
+                            <div class="mt-2.5 pt-2 border-t border-white/[0.04] flex items-center justify-between font-mono text-[9.5px] text-zinc-500 group-hover:text-zinc-300 transition-colors">
+                                <span>urlhaus.abuse.ch</span>
+                                <span class="ext-arrow">&nearr;</span>
+                            </div>
+                        </a>
+
+                        <a href="https://safebrowsing.google.com/" target="_blank" rel="noopener noreferrer" class="project-card rounded-lg p-3 flex flex-col justify-between h-full group">
+                            <div>
+                                <div class="flex items-center justify-between mb-1.5">
+                                    <span class="text-[9.5px] font-mono text-zinc-500">No. 07</span>
+                                    <span class="text-[9.5px] font-mono text-zinc-400 border border-white/[0.08] rounded px-1.5 py-0.5">OSINT</span>
+                                </div>
+                                <h3 class="text-[12.5px] font-medium text-zinc-200 group-hover:text-white leading-snug mb-1">Google Safe Browsing</h3>
+                                <p class="text-[11.5px] font-light text-zinc-400 leading-snug">Queries Google&rsquo;s phishing, malware, and social-engineering lists.</p>
+                            </div>
+                            <div class="mt-2.5 pt-2 border-t border-white/[0.04] flex items-center justify-between font-mono text-[9.5px] text-zinc-500 group-hover:text-zinc-300 transition-colors">
+                                <span>safebrowsing.google.com</span>
+                                <span class="ext-arrow">&nearr;</span>
+                            </div>
+                        </a>
+
+                        <a href="https://www.abuseipdb.com/" target="_blank" rel="noopener noreferrer" class="project-card rounded-lg p-3 flex flex-col justify-between h-full group">
+                            <div>
+                                <div class="flex items-center justify-between mb-1.5">
+                                    <span class="text-[9.5px] font-mono text-zinc-500">No. 08</span>
+                                    <span class="text-[9.5px] font-mono text-zinc-400 border border-white/[0.08] rounded px-1.5 py-0.5">IP</span>
+                                </div>
+                                <h3 class="text-[12.5px] font-medium text-zinc-200 group-hover:text-white leading-snug mb-1">AbuseIPDB Reputation</h3>
+                                <p class="text-[11.5px] font-light text-zinc-400 leading-snug">Scores sender and hosting IPs for prior spam or attack reports.</p>
+                            </div>
+                            <div class="mt-2.5 pt-2 border-t border-white/[0.04] flex items-center justify-between font-mono text-[9.5px] text-zinc-500 group-hover:text-zinc-300 transition-colors">
+                                <span>abuseipdb.com</span>
+                                <span class="ext-arrow">&nearr;</span>
+                            </div>
+                        </a>
+
+                        <a href="https://en.wikipedia.org/wiki/QR_code#Risks" target="_blank" rel="noopener noreferrer" class="project-card rounded-lg p-3 flex flex-col justify-between h-full group">
+                            <div>
+                                <div class="flex items-center justify-between mb-1.5">
+                                    <span class="text-[9.5px] font-mono text-zinc-500">No. 09</span>
+                                    <span class="text-[9.5px] font-mono text-zinc-400 border border-white/[0.08] rounded px-1.5 py-0.5">Images</span>
+                                </div>
+                                <h3 class="text-[12.5px] font-medium text-zinc-200 group-hover:text-white leading-snug mb-1">QR Code (&ldquo;Quishing&rdquo;) Scan</h3>
+                                <p class="text-[11.5px] font-light text-zinc-400 leading-snug">Decodes URLs hidden inside inline or attached QR code images.</p>
+                            </div>
+                            <div class="mt-2.5 pt-2 border-t border-white/[0.04] flex items-center justify-between font-mono text-[9.5px] text-zinc-500 group-hover:text-zinc-300 transition-colors">
+                                <span>en.wikipedia.org</span>
+                                <span class="ext-arrow">&nearr;</span>
+                            </div>
+                        </a>
+
+                        <a href="https://en.wikipedia.org/wiki/Macro_virus" target="_blank" rel="noopener noreferrer" class="project-card rounded-lg p-3 flex flex-col justify-between h-full group">
+                            <div>
+                                <div class="flex items-center justify-between mb-1.5">
+                                    <span class="text-[9.5px] font-mono text-zinc-500">No. 10</span>
+                                    <span class="text-[9.5px] font-mono text-zinc-400 border border-white/[0.08] rounded px-1.5 py-0.5">Files</span>
+                                </div>
+                                <h3 class="text-[12.5px] font-medium text-zinc-200 group-hover:text-white leading-snug mb-1">Attachments &amp; Macros</h3>
+                                <p class="text-[11.5px] font-light text-zinc-400 leading-snug">Magic-byte checks, double extensions, VBA macros, and SHA-256 hashes.</p>
+                            </div>
+                            <div class="mt-2.5 pt-2 border-t border-white/[0.04] flex items-center justify-between font-mono text-[9.5px] text-zinc-500 group-hover:text-zinc-300 transition-colors">
+                                <span>en.wikipedia.org</span>
+                                <span class="ext-arrow">&nearr;</span>
+                            </div>
+                        </a>
+
+                        <a href="https://en.wikipedia.org/wiki/IDN_homograph_attack" target="_blank" rel="noopener noreferrer" class="project-card rounded-lg p-3 flex flex-col justify-between h-full group">
+                            <div>
+                                <div class="flex items-center justify-between mb-1.5">
+                                    <span class="text-[9.5px] font-mono text-zinc-500">No. 11</span>
+                                    <span class="text-[9.5px] font-mono text-zinc-400 border border-white/[0.08] rounded px-1.5 py-0.5">Text</span>
+                                </div>
+                                <h3 class="text-[12.5px] font-medium text-zinc-200 group-hover:text-white leading-snug mb-1">Unicode &amp; Homoglyphs</h3>
+                                <p class="text-[11.5px] font-light text-zinc-400 leading-snug">Catches invisible zero-width chars, Bidi overrides, Punycode, and lookalikes.</p>
+                            </div>
+                            <div class="mt-2.5 pt-2 border-t border-white/[0.04] flex items-center justify-between font-mono text-[9.5px] text-zinc-500 group-hover:text-zinc-300 transition-colors">
+                                <span>en.wikipedia.org</span>
+                                <span class="ext-arrow">&nearr;</span>
+                            </div>
+                        </a>
+
+                        <a href="https://consumer.ftc.gov/articles/what-know-about-cryptocurrency-and-scams" target="_blank" rel="noopener noreferrer" class="project-card rounded-lg p-3 flex flex-col justify-between h-full group">
+                            <div>
+                                <div class="flex items-center justify-between mb-1.5">
+                                    <span class="text-[9.5px] font-mono text-zinc-500">No. 12</span>
+                                    <span class="text-[9.5px] font-mono text-zinc-400 border border-white/[0.08] rounded px-1.5 py-0.5">Fraud</span>
+                                </div>
+                                <h3 class="text-[12.5px] font-medium text-zinc-200 group-hover:text-white leading-snug mb-1">Crypto &amp; Callback Scams</h3>
+                                <p class="text-[11.5px] font-light text-zinc-400 leading-snug">Flags wallet addresses, callback numbers, and free-webmail impersonation.</p>
+                            </div>
+                            <div class="mt-2.5 pt-2 border-t border-white/[0.04] flex items-center justify-between font-mono text-[9.5px] text-zinc-500 group-hover:text-zinc-300 transition-colors">
+                                <span>consumer.ftc.gov</span>
+                                <span class="ext-arrow">&nearr;</span>
+                            </div>
+                        </a>
+
+                        <a href="https://owasp.org/www-community/attacks/Phishing" target="_blank" rel="noopener noreferrer" class="project-card rounded-lg p-3 flex flex-col justify-between h-full group">
+                            <div>
+                                <div class="flex items-center justify-between mb-1.5">
+                                    <span class="text-[9.5px] font-mono text-zinc-500">No. 13</span>
+                                    <span class="text-[9.5px] font-mono text-zinc-400 border border-white/[0.08] rounded px-1.5 py-0.5">Sandbox</span>
+                                </div>
+                                <h3 class="text-[12.5px] font-medium text-zinc-200 group-hover:text-white leading-snug mb-1">Browser &amp; Form Exfil</h3>
+                                <p class="text-[11.5px] font-light text-zinc-400 leading-snug">Isolated Playwright captures previews and detects credential exfiltration.</p>
+                            </div>
+                            <div class="mt-2.5 pt-2 border-t border-white/[0.04] flex items-center justify-between font-mono text-[9.5px] text-zinc-500 group-hover:text-zinc-300 transition-colors">
+                                <span>owasp.org</span>
+                                <span class="ext-arrow">&nearr;</span>
+                            </div>
+                        </a>
+
+                        <a href="https://ai.google.dev/gemini-api/docs" target="_blank" rel="noopener noreferrer" class="project-card rounded-lg p-3 flex flex-col justify-between h-full group">
+                            <div>
+                                <div class="flex items-center justify-between mb-1.5">
+                                    <span class="text-[9.5px] font-mono text-zinc-500">No. 14</span>
+                                    <span class="text-[9.5px] font-mono text-zinc-400 border border-white/[0.08] rounded px-1.5 py-0.5">AI</span>
+                                </div>
+                                <h3 class="text-[12.5px] font-medium text-zinc-200 group-hover:text-white leading-snug mb-1">Gemini Multimodal AI</h3>
+                                <p class="text-[11.5px] font-light text-zinc-400 leading-snug">Reviews text, headers, and screenshots together in the email&rsquo;s language.</p>
+                            </div>
+                            <div class="mt-2.5 pt-2 border-t border-white/[0.04] flex items-center justify-between font-mono text-[9.5px] text-zinc-500 group-hover:text-zinc-300 transition-colors">
+                                <span>ai.google.dev</span>
+                                <span class="ext-arrow">&nearr;</span>
+                            </div>
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Exact Footer + Privacy Button (kept at original 10.5px mono) -->
+    <footer class="relative z-10 w-full py-6 text-center whitespace-nowrap mt-auto">
+        <div class="inline-flex items-center justify-center gap-3 font-mono text-[10.5px] tracking-[0.04em]" style="color: rgba(148, 163, 184, 0.35);">
+            <span class="pointer-events-none">Designed by 4lch3my&trade; - Copyright 2026</span>
+            <span class="pointer-events-none">&middot;</span>
+            <button id="privacyBtn" type="button" class="underline decoration-zinc-700/60 underline-offset-2 hover:text-zinc-200 transition-colors focus:outline-none">
+                Privacy
+            </button>
+        </div>
+    </footer>
+
+    <!-- Privacy & Fair Use Modal -->
+    <div id="privacyModal" class="modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div class="modal-card rounded-xl w-full max-w-lg p-6 sm:p-8 text-left" role="dialog" aria-modal="true" aria-labelledby="privacyTitle">
+            <div class="flex items-center justify-between mb-4">
+                <span class="text-[11px] font-mono text-zinc-400">Policy</span>
+                <span class="text-[11px] font-mono text-zinc-400 border border-white/[0.08] rounded px-2 py-0.5">Privacy</span>
+            </div>
+            <h2 id="privacyTitle" class="text-xl font-normal text-zinc-100 tracking-tight mb-4">Privacy &amp; fair use</h2>
+            <div class="flex flex-wrap items-center gap-1.5 mb-5 font-mono text-[11px] text-zinc-300">
+                <span class="px-2 py-0.5 rounded bg-white/[0.04] border border-white/[0.08]">No signup</span>
+                <span class="px-2 py-0.5 rounded bg-white/[0.04] border border-white/[0.08]">Free (5 checks/day)</span>
+                <span class="px-2 py-0.5 rounded bg-white/[0.04] border border-white/[0.08]">Emails deleted right after scan</span>
+                <span class="px-2 py-0.5 rounded bg-white/[0.04] border border-white/[0.08]">Replies in your language</span>
+            </div>
+            <div class="space-y-3.5 text-sm sm:text-[15px] font-light text-zinc-300 leading-relaxed mb-6">
+                <p>
+                    <strong class="text-zinc-100 font-medium">Ephemeral processing:</strong> Submitted raw <span class="font-mono text-zinc-200">.eml</span> files are deleted immediately after analysis completes. No raw email bodies or screenshots are stored on disk long-term.
+                </p>
+                <p>
+                    <strong class="text-zinc-100 font-medium">Anonymized logs:</strong> Only a one-way SHA-256 hash of the sender address, timestamp, verdict, and numeric risk score are recorded to power rate limiting and aggregate counters.
+                </p>
+                <p>
+                    <strong class="text-zinc-100 font-medium">Third-party checks:</strong> Links and hashes are checked against Google Safe Browsing, AbuseIPDB, and RDAP. Multimodal AI review uses Gemini with <span class="font-mono text-zinc-200">store=False</span>.
+                </p>
+                <p>
+                    <strong class="text-zinc-100 font-medium">No tracking &amp; fair use:</strong> Zero cookies, ads, or analytics scripts. Free non-commercial utility capped at <strong>5 checks per sender/day</strong> and <strong>90 total/day</strong>. Verdicts are advisory only.
+                </p>
+            </div>
+            <div class="flex items-center justify-between pt-4 border-t border-white/[0.08]">
+                <span class="font-mono text-xs text-zinc-500">checkyourspam.online</span>
+                <button id="privacyClose" type="button" class="font-mono text-xs text-zinc-200 bg-white/[0.08] hover:bg-white/[0.15] border border-white/[0.12] rounded px-3.5 py-1.5 transition-colors focus:outline-none">
+                    Close
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /* -----------------------------------------------------------------
+         * Signature Floating Dots Background (verbatim from peter-stewart.com)
+         * ----------------------------------------------------------------- */
+        const canvas = document.getElementById('dotsCanvas');
+        const ctx = canvas.getContext('2d');
+
+        let width = window.innerWidth;
+        let height = window.innerHeight;
+        let dots = [];
+
+        const mouse = { x: null, y: null, radius: 150 };
+
+        class Dot {
+            constructor() {
+                this.x = Math.random() * width;
+                this.y = Math.random() * height;
+                this.vx = (Math.random() - 0.5) * 0.35;
+                this.vy = (Math.random() - 0.5) * 0.35;
+                this.radius = Math.random() * 1.5 + 0.7;
+                this.alpha = Math.random() * 0.35 + 0.2;
+            }
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+                if (this.x < 0) this.x = width;
+                if (this.x > width) this.x = 0;
+                if (this.y < 0) this.y = height;
+                if (this.y > height) this.y = 0;
+            }
+            draw() {
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fillStyle = `rgba(228, 233, 242, ${this.alpha})`;
+                ctx.fill();
+            }
+        }
+
+        function initDots() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            canvas.width = width * dpr;
+            canvas.height = height * dpr;
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+            const count = Math.min(90, Math.max(45, Math.floor((width * height) / 18000)));
+            dots = [];
+            for (let i = 0; i < count; i++) {
+                dots.push(new Dot());
+            }
+        }
+
+        function drawConnections() {
+            const maxDistance = 135;
+            const maxDistSq = maxDistance * maxDistance;
+
+            for (let i = 0; i < dots.length; i++) {
+                for (let j = i + 1; j < dots.length; j++) {
+                    const dx = dots[i].x - dots[j].x;
+                    const dy = dots[i].y - dots[j].y;
+                    const distSq = dx * dx + dy * dy;
+
+                    if (distSq < maxDistSq) {
+                        const opacity = (1 - distSq / maxDistSq) * 0.11;
+                        ctx.beginPath();
+                        ctx.moveTo(dots[i].x, dots[i].y);
+                        ctx.lineTo(dots[j].x, dots[j].y);
+                        ctx.strokeStyle = `rgba(210, 218, 230, ${opacity})`;
+                        ctx.lineWidth = 0.6;
+                        ctx.stroke();
+                    }
+                }
+
+                if (mouse.x !== null && mouse.y !== null) {
+                    const mdx = dots[i].x - mouse.x;
+                    const mdy = dots[i].y - mouse.y;
+                    const mDistSq = mdx * mdx + mdy * mdy;
+                    const mMaxSq = mouse.radius * mouse.radius;
+
+                    if (mDistSq < mMaxSq) {
+                        const mOpacity = (1 - mDistSq / mMaxSq) * 0.22;
+                        ctx.beginPath();
+                        ctx.moveTo(dots[i].x, dots[i].y);
+                        ctx.lineTo(mouse.x, mouse.y);
+                        ctx.strokeStyle = `rgba(228, 233, 242, ${mOpacity})`;
+                        ctx.lineWidth = 0.7;
+                        ctx.stroke();
+                    }
+                }
+            }
+        }
+
+        function animate() {
+            ctx.clearRect(0, 0, width, height);
+            for (let i = 0; i < dots.length; i++) {
+                dots[i].update();
+                dots[i].draw();
+            }
+            drawConnections();
+            requestAnimationFrame(animate);
+        }
+
+        window.addEventListener('mousemove', (e) => {
+            mouse.x = e.clientX;
+            mouse.y = e.clientY;
+        });
+        window.addEventListener('mouseout', () => {
+            mouse.x = null;
+            mouse.y = null;
+        });
+        window.addEventListener('resize', initDots);
+
+        /* -----------------------------------------------------------------
+         * Cursor-Tracking Spotlight Glow on .project-card
+         * ----------------------------------------------------------------- */
+        document.querySelectorAll('.project-card').forEach((card) => {
+            card.addEventListener('mousemove', (e) => {
+                const rect = card.getBoundingClientRect();
+                card.style.setProperty('--mouse-x', `${e.clientX - rect.left}px`);
+                card.style.setProperty('--mouse-y', `${e.clientY - rect.top}px`);
+            });
+        });
+
+        /* -----------------------------------------------------------------
+         * Copy Address, Guide Tabs, Technical Dropdown, Privacy Modal, Stats
+         * ----------------------------------------------------------------- */
+        const targetEmail = ['check', 'checkyourspam.online'].join('@');
+        const copySuccessHtml = '<svg class="w-3 h-3 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5"></path></svg><span>copied</span>';
+        const copySuccessClass = 'shrink-0 inline-flex items-center gap-1.5 font-mono text-[11px] text-emerald-300 bg-emerald-500/15 border border-emerald-400/40 rounded px-2.5 py-1 transition-all duration-200 focus:outline-none';
+
+        function bindCopyButton(btn, container, defaultClass, defaultHtml, successClass) {
+            if (!btn) return;
+            let timer = null;
+            const activeClass = successClass || copySuccessClass;
+
+            function showSuccess() {
+                btn.innerHTML = copySuccessHtml;
+                btn.className = activeClass;
+                if (container) container.style.borderColor = 'rgba(52, 211, 153, 0.55)';
+                clearTimeout(timer);
+                timer = setTimeout(() => {
+                    btn.innerHTML = defaultHtml;
+                    btn.className = defaultClass;
+                    if (container) container.style.borderColor = '';
+                }, 1800);
+            }
+
+            btn.addEventListener('click', () => {
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    navigator.clipboard.writeText(targetEmail).then(showSuccess).catch(() => {});
+                } else {
+                    const ta = document.createElement('textarea');
+                    ta.value = targetEmail;
+                    ta.style.position = 'fixed';
+                    ta.style.opacity = '0';
+                    document.body.appendChild(ta);
+                    ta.select();
+                    try {
+                        document.execCommand('copy');
+                        showSuccess();
+                    } catch (e) {}
+                    document.body.removeChild(ta);
+                }
+            });
+        }
+
+        const stepCopyBtn = document.getElementById('stepCopyBtn');
+        bindCopyButton(
+            stepCopyBtn,
+            document.getElementById('stepAddressBar'),
+            stepCopyBtn ? stepCopyBtn.className : '',
+            stepCopyBtn ? stepCopyBtn.innerHTML : '<span>copy</span>',
+            'shrink-0 inline-flex items-center gap-1.5 font-mono text-[11px] text-emerald-300 bg-emerald-500/15 border border-emerald-400/40 rounded px-3 py-1.5 transition-all duration-200 focus:outline-none'
+        );
+
+        const openMailBtn = document.getElementById('openMailBtn');
+        if (openMailBtn) {
+            openMailBtn.href = 'mailto:' + targetEmail + '?subject=Check%20this%20email';
+        }
+
+        const guideTabs = document.querySelectorAll('.guide-tab');
+        guideTabs.forEach((btn) => {
+            btn.addEventListener('click', () => {
+                guideTabs.forEach((b) => b.classList.remove('active'));
+                document.querySelectorAll('.guide-panel').forEach((p) => p.classList.remove('active'));
+                btn.classList.add('active');
+                const target = document.getElementById('tab-' + btn.getAttribute('data-tab'));
+                if (target) target.classList.add('active');
+            });
+        });
+
+        const checksToggle = document.getElementById('checksToggle');
+        const checksBody = document.getElementById('checksBody');
+        const checksChevron = document.getElementById('checksChevron');
+        checksToggle.addEventListener('click', () => {
+            const isOpen = checksBody.classList.toggle('open');
+            checksChevron.classList.toggle('rotated', isOpen);
+            checksToggle.setAttribute('aria-expanded', String(isOpen));
+        });
+
+        const privacyModal = document.getElementById('privacyModal');
+        const privacyBtn = document.getElementById('privacyBtn');
+        const privacyClose = document.getElementById('privacyClose');
+        function setModalOpen(open) {
+            privacyModal.classList.toggle('open', open);
+        }
+        privacyBtn.addEventListener('click', () => setModalOpen(true));
+        privacyClose.addEventListener('click', () => setModalOpen(false));
+        privacyModal.addEventListener('click', (e) => {
+            if (e.target === privacyModal) setModalOpen(false);
+        });
+        window.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') setModalOpen(false);
+        });
+
+        fetch('/api/stats')
+            .then((r) => (r.ok ? r.json() : null))
+            .then((d) => {
+                if (!d) return;
+                document.getElementById('statTotal').textContent = d.total_analyzed;
+                document.getElementById('statHigh').textContent = d.high_risk;
+                document.getElementById('statCaution').textContent = d.suspicious;
+                document.getElementById('statSafe').textContent = d.likely_safe;
+            })
+            .catch(() => {});
+
+        window.addEventListener('load', () => {
+            initDots();
+            animate();
+        });
+    </script>
+</body>
+</html>

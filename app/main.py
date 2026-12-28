@@ -1,0 +1,238 @@
+from __future__ import annotations
+
+import logging
+import time
+import uuid
+from contextlib import asynccontextmanager
+from email import message_from_bytes, policy
+from pathlib import Path
+from typing import AsyncIterator
+
+from arq import create_pool
+from arq.connections import ArqRedis, RedisSettings
+from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse, JSONResponse, Response
+
+from app.config import get_settings
+from app.security import (
+    check_submitter_authentication,
+    hash_identifier,
+    is_loop_or_auto_email,
+    verify_webhook_signature,
+)
+from app.storage import Storage
+
+LANDING_HTML_PATH = Path(__file__).parent / "templates" / "landing.html"
+_stats_cache: dict[str, object] = {"ts": 0.0, "data": None}
+
+settings = get_settings()
+
+logging.basicConfig(
+    level=getattr(logging, settings.log_level.upper(), logging.INFO),
+    format="%(asctime)s %(levelname)s %(name)s %(message)s",
+)
+logger = logging.getLogger("email_analyzer.api")
+
+
+class _HealthCheckFilter(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        return "GET /health " not in record.getMessage()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    access_logger = logging.getLogger("uvicorn.access")
+    if not any(isinstance(f, _HealthCheckFilter) for f in access_logger.filters):
+        access_logger.addFilter(_HealthCheckFilter())
+
+    settings.data_dir.mkdir(parents=True, exist_ok=True)
+    settings.spool_dir.mkdir(parents=True, exist_ok=True)
+    settings.tldextract_cache_dir.mkdir(parents=True, exist_ok=True)
+
+    storage = Storage(settings.db_path)
+    await storage.init()
+    app.state.storage = storage
+
+    redis_pool: ArqRedis = await create_pool(RedisSettings.from_dsn(settings.redis_url))
+    app.state.redis = redis_pool
+
+    logger.info("API started; spool=%s db=%s", settings.spool_dir, settings.db_path)
+    try:
+        yield
+    finally:
+        await redis_pool.close()
+        await storage.close()
+        logger.info("API stopped.")
+
+
+app = FastAPI(
+    title="CheckYourSpam Email Analyzer API",
+    version="0.1.0",
+    lifespan=lifespan,
+    docs_url=None,
+    redoc_url=None,
+)
+
+
+FAVICON_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
+    '<rect width="64" height="64" rx="14" fill="#08090c"/>'
+    '<path d="M32 12L16 19v13c0 10.2 6.8 18.8 16 21 9.2-2.2 16-10.8 16-21V19L32 12z" '
+    'fill="#11131a" stroke="#f4f4f5" stroke-width="2.5" stroke-linejoin="round"/>'
+    '<path d="M25 32.5l4.8 4.8 9.7-10.3" fill="none" stroke="#10b981" '
+    'stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>'
+    '</svg>'
+)
+
+
+@app.get("/favicon.svg")
+@app.get("/favicon.ico")
+async def favicon() -> Response:
+    return Response(
+        content=FAVICON_SVG,
+        media_type="image/svg+xml",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
+
+
+@app.get("/", response_class=HTMLResponse)
+async def landing_page() -> HTMLResponse:
+    if LANDING_HTML_PATH.exists():
+        return HTMLResponse(content=LANDING_HTML_PATH.read_text(encoding="utf-8"))
+    return HTMLResponse(content="<h1>checkyourspam.online</h1>", status_code=200)
+
+
+@app.get("/api/stats")
+async def public_stats(request: Request) -> JSONResponse:
+    now = time.monotonic()
+    cached_ts = float(_stats_cache.get("ts") or 0.0)
+    cached_data = _stats_cache.get("data")
+    if cached_data is not None and (now - cached_ts) < 60.0:
+        return JSONResponse(content=cached_data)
+
+    storage: Storage = request.app.state.storage
+    stats = await storage.get_public_stats()
+    _stats_cache["ts"] = now
+    _stats_cache["data"] = stats
+    return JSONResponse(content=stats)
+
+
+@app.get("/health")
+async def health() -> dict[str, str]:
+    return {"status": "ok", "service": "email-analyzer-api"}
+
+
+@app.post("/webhook/email")
+async def ingest_email(request: Request) -> JSONResponse:
+    content_length_header = request.headers.get("content-length")
+    if content_length_header:
+        try:
+            if int(content_length_header) > settings.max_email_size_bytes:
+                return JSONResponse(
+                    status_code=413,
+                    content={"status": "rejected", "reason": "payload_too_large"},
+                )
+        except ValueError:
+            pass
+
+    raw_body = await request.body()
+    if len(raw_body) > settings.max_email_size_bytes:
+        return JSONResponse(
+            status_code=413,
+            content={"status": "rejected", "reason": "payload_too_large"},
+        )
+
+    timestamp = request.headers.get("x-webhook-timestamp")
+    signature = request.headers.get("x-webhook-signature")
+    valid, reason = verify_webhook_signature(
+        raw_body=raw_body,
+        timestamp=timestamp,
+        signature=signature,
+        secret=settings.webhook_secret,
+        max_age_seconds=settings.webhook_max_age_seconds,
+    )
+    if not valid:
+        logger.warning("Rejected webhook signature: %s", reason)
+        return JSONResponse(
+            status_code=401,
+            content={"status": "unauthorized", "reason": reason},
+        )
+
+    envelope_from = (request.headers.get("x-envelope-from") or "").strip()
+    envelope_to = (request.headers.get("x-envelope-to") or settings.check_address).strip()
+
+    # Defense-in-depth loop guard on top of the Cloudflare Worker check
+    try:
+        parsed_headers_msg = message_from_bytes(raw_body, policy=policy.default)
+        header_map = {k: str(v) for k, v in parsed_headers_msg.items()}
+    except Exception:
+        header_map = {}
+
+    if is_loop_or_auto_email(envelope_from, header_map, settings.check_address):
+        logger.info("Ignored email via loop guard (from_hash=%s)", hash_identifier(envelope_from)[:12])
+        return JSONResponse(
+            status_code=200,
+            content={"status": "ignored", "reason": "loop_guard"},
+        )
+
+    if settings.require_authenticated_submitter:
+        auth_ok, auth_reason = check_submitter_authentication(header_map)
+        if not auth_ok:
+            logger.info(
+                "Ignored unauthenticated submitter (reason=%s from_hash=%s)",
+                auth_reason,
+                hash_identifier(envelope_from)[:12],
+            )
+            return JSONResponse(
+                status_code=200,
+                content={"status": "ignored", "reason": "unauthenticated_submitter"},
+            )
+
+    outer_message_id = ""
+    for k, v in header_map.items():
+        if k.lower() == "message-id":
+            outer_message_id = v.strip()
+            break
+
+    storage: Storage = request.app.state.storage
+    sender_hash = hash_identifier(envelope_from)
+    allowed, quota_reason = await storage.check_and_increment_quota(
+        sender_hash=sender_hash,
+        max_per_sender=settings.max_emails_per_sender_per_day,
+        max_global=settings.max_emails_global_per_day,
+    )
+    if not allowed:
+        logger.info("Rate limited email (reason=%s sender_hash=%s)", quota_reason, sender_hash[:12])
+        # Return 200 so Cloudflare Worker does not treat quota limits as transient errors
+        return JSONResponse(
+            status_code=200,
+            content={"status": "rate_limited", "reason": quota_reason},
+        )
+
+    job_id = uuid.uuid4().hex
+    spool_path = settings.spool_dir / f"{job_id}.eml"
+    spool_path.write_bytes(raw_body)
+
+    await storage.log_job(job_id=job_id, sender_hash=sender_hash, status="queued")
+
+    redis_pool: ArqRedis = request.app.state.redis
+    await redis_pool.enqueue_job(
+        "analyze_email",
+        job_id,
+        envelope_from,
+        envelope_to,
+        str(spool_path),
+        outer_message_id,
+        _job_id=job_id,
+    )
+
+    logger.info(
+        "Queued job=%s size=%d sender_hash=%s",
+        job_id,
+        len(raw_body),
+        sender_hash[:12],
+    )
+    return JSONResponse(
+        status_code=202,
+        content={"status": "queued", "job_id": job_id},
+    )

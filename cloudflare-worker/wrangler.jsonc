@@ -1,0 +1,23 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "email-ingest-worker",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-27",
+  "vars": {
+    "INGEST_URL": "https://ingest.example.com/webhook/email",
+    "MAX_SIZE_BYTES": "10485760"
+  },
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": true,
+      "persist": true
+    },
+    "traces": {
+      "enabled": true,
+      "persist": true
+    }
+  }
+}

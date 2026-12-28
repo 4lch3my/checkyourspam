@@ -1,0 +1,96 @@
+checkyourspam.
+{{ report.analyzed_at }} · {{ report.job_id[:8] }}
+----------------------------------------------------------------
+
+{{ style.short_label }} · {{ report.risk_score }} / 100 · {{ report.ai.scam_category | replace('_', ' ') | title }}
+{{ report.verdict_label }}
+
+{{ report.ai.bottom_line }}
+
+mode: {{ report.email.analysis_mode }} · {{ report.url_analyses | length }} link(s) checked · {{ report.email.attachments | length }} attachment(s) · {{ report.processing_ms }}ms
+
+----------------------------------------------------------------
+{{ card_nums.actions }}  Recommended actions
+----------------------------------------------------------------
+{% for action in report.ai.recommended_actions -%}
+{{ "%02d" | format(loop.index) }}  {{ action }}
+{% endfor %}
+
+----------------------------------------------------------------
+{{ card_nums.findings }}  Key findings
+----------------------------------------------------------------
+{% if report.ai.plain_english_reasons -%}
+{% for reason in report.ai.plain_english_reasons -%}
+— {{ reason }}
+{% endfor -%}
+{% else -%}
+— No notable risk indicators were identified in this message.
+{% endif %}
+{% if report.email.analysis_mode != 'eml_attachment' %}
+note: Forwarded inline — original SPF, DKIM, and DMARC headers were stripped by the sending mail client. Forward as an .eml attachment next time for full sender verification.
+{% endif %}
+{% if report.ai.visual_findings %}
+{{ card_nums.preview }}  Link preview notes
+----------------------------------------------------------------
+{% for note in report.ai.visual_findings -%}
+— {{ note }}
+{% endfor %}
+{% endif %}
+
+================================================================
+Technical forensics (IT & Security)
+================================================================
+
+{{ card_nums.headers }}  Email authentication & headers
+   mode:        {{ report.email.analysis_mode }}
+   subject:     {{ report.email.subject or '(none)' }}
+   from:        {{ defanged_from or '(unknown)' }}
+   reply-to:    {{ defanged_reply_to or '(none)' }}
+   return-path: {{ defanged_return_path or '(none)' }}
+   auth:        SPF={{ report.email.auth.spf | upper }} | DKIM={{ report.email.auth.dkim | upper }} | DMARC={{ report.email.auth.dmarc | upper }} | ARC={{ report.email.auth.arc | upper }}
+   origin ip:   {{ report.email.originating_ip or 'N/A' }}
+
+{{ card_nums.links }}  Unpacked links & infrastructure (defanged)
+{% if report.url_analyses -%}
+{% for ua in report.url_analyses -%}
+   — {{ ua.defanged_final }} (source={{ ua.source }}{% if ua.status_code %}, http={{ ua.status_code }}{% endif %})
+{% if ua.domain_intel %}     domain: {{ ua.domain_intel.registered_domain | replace('.', '[.]') }}{% if ua.domain_intel.age_days is not none %} · age {{ ua.domain_intel.age_days }}d ({{ ua.domain_intel.created_at }}){% endif %}{% if ua.domain_intel.lookalike_brand %} [lookalike: {{ ua.domain_intel.lookalike_brand }}]{% endif %}
+{% endif -%}
+{% if ua.defanged_chain | length > 1 %}     hops: {{ ua.defanged_chain | join(' -> ') }}
+{% endif -%}
+{% endfor -%}
+{% else -%}
+   — No HTTP/HTTPS links found in this message.
+{% endif %}
+
+{{ card_nums.osint }}  Threat intelligence & IOCs
+   Google Safe Browsing: {% if report.osint.safe_browsing_matches %}match ({{ report.osint.safe_browsing_matches | length }}){% else %}clean{% endif %}
+   OpenPhish:            {% if report.osint.openphish_match %}match ({{ report.osint.openphish_match | length }}){% else %}clean{% endif %}
+   URLhaus (abuse.ch):   {% if report.osint.urlhaus_match %}match ({{ report.osint.urlhaus_match | length }}){% else %}clean{% endif %}
+   QR codes decoded:     {{ report.email.qr_urls | length }}
+{% if report.email.phone_numbers %}   phone numbers:        {{ report.email.phone_numbers | join(', ') }}
+{% endif -%}
+{% if report.email.crypto_addresses %}   crypto wallets:       {{ report.email.crypto_addresses | join(', ') }}
+{% endif -%}
+{% if report.email.unicode_anomalies %}   unicode anomalies:    {{ report.email.unicode_anomalies | join('; ') }}
+{% endif -%}
+
+{% for att in report.email.attachments -%}
+   attachment: {{ att.filename }} ({{ att.size_bytes }} B, {{ att.detected_type }}) sha256={{ att.sha256 }}
+{% if att.warnings %}     warnings: {{ att.warnings | join('; ') }}
+{% endif -%}
+{% endfor -%}
+   domains: {{ report.iocs.defanged_domains | join(', ') or 'none' }}
+   ips:     {{ report.iocs.ips | join(', ') or 'none' }}
+   urls:    {{ report.iocs.defanged_urls | join(', ') or 'none' }}
+{% if report.iocs.sha256_hashes %}   hashes:  {{ report.iocs.sha256_hashes | join('; ') }}
+{% endif %}
+{% if report.signals %}
+   score breakdown:
+{% for sig in report.signals -%}
+   [{{ sig.severity | upper }} +{{ sig.score_delta }}] {{ sig.technical_detail }}
+{% endfor %}
+{% endif %}
+----------------------------------------------------------------
+checkyourspam.online · non-commercial automated analysis · raw email purged after processing
+analysis-report.json attached · advisory only · summary: {% if report.ai.used_fallback %}deterministic fallback{% else %}gemini (store=false){% endif %}
