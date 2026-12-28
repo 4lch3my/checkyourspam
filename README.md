@@ -38,6 +38,7 @@ Every stage below is publicly readable so users can verify exactly how submitted
 | **Scoring & multimodal AI** | `app/analyzers/scoring.py`, `app/analyzers/ai_analyst.py` | Computes a deterministic weighted risk score (confirmed threat-intel hits enforce a floor of `>= 80`), then runs multimodal review of headers, text, and screenshots via the official `google-genai` Interactions API (`store=False`, structured Pydantic output) with automatic model failover (`gemini-3.8-flash` → `gemini-3.5-flash-lite` → `gemini-3.1-flash-lite`) and deterministic fallback if AI is unavailable. |
 | **Report rendering & delivery** | `app/reporting/renderer.py`, `app/reporting/mailer.py`, `app/reporting/templates/` | Renders light-theme HTML and plain-text reports with defanged URLs/IOCs (`hxxps://`, `[.]`) and Jinja2 autoescaping, attaches inline CID screenshots and `analysis-report.json`, and sends a threaded reply (`In-Reply-To` / `References`) via Resend. |
 | **Web interface & stats** | `app/main.py`, `app/templates/landing.html` | Serves the landing page, `/favicon.svg`, and `/api/stats` (60s-cached anonymized 30-day rolling counts from `audit_log`). Zero cookies, ads, or analytics scripts. |
+| **Discord monitoring (optional)** | `app/reporting/discord_notifier.py` | Sends zero-PII webhook embeds for processed/failed jobs, deduplicated quota warnings & limits, and a daily server health summary (services, 24h volume, threat-feed counts, disk/RAM/load). |
 
 ---
 
@@ -102,7 +103,7 @@ Analyze any `.eml` file locally without making network requests or sending email
 docker compose exec api python scripts/test_local.py /path/to/sample.eml --no-network --no-ai --out-dir /tmp
 ```
 
-Run the unit test suite (`19` tests across parsing, scoring, security, reporting, and URL analysis):
+Run the unit test suite (`24` tests across parsing, scoring, security, reporting, URL analysis, and Discord notifications):
 ```bash
 docker compose exec api pytest -v
 ```

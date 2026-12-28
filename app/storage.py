@@ -226,6 +226,101 @@ class Storage:
                     stats["likely_safe"] = cnt
         return stats
 
+    async def get_daily_global_count(self) -> int:
+        """Return today's UTC global processed email count."""
+        today = self._today_utc()
+        async with self.conn.execute(
+            "SELECT count, reset_date FROM rate_limits WHERE bucket = ?",
+            ("global:daily",),
+        ) as cur:
+            row = await cur.fetchone()
+            if row is None or row["reset_date"] != today:
+                return 0
+            return int(row["count"])
+
+    async def get_daily_summary_stats(self, hours: int = 24) -> dict[str, Any]:
+        """Return anonymized activity and threat-feed statistics for the health summary."""
+        cutoff = int(time.time()) - (hours * 3600)
+        summary: dict[str, Any] = {
+            "window_hours": hours,
+            "total_jobs": 0,
+            "completed": 0,
+            "failed": 0,
+            "high_risk": 0,
+            "suspicious": 0,
+            "likely_safe": 0,
+            "unique_senders": 0,
+            "avg_processing_ms": 0,
+            "feeds": {},
+        }
+
+        async with self.conn.execute(
+            """
+            SELECT
+                COUNT(*) AS total_jobs,
+                SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) AS completed,
+                SUM(CASE WHEN status IN ('failed', 'missing_spool') THEN 1 ELSE 0 END) AS failed,
+                SUM(CASE WHEN status = 'completed' AND UPPER(COALESCE(verdict, '')) = 'HIGH_RISK' THEN 1 ELSE 0 END) AS high_risk,
+                SUM(CASE WHEN status = 'completed' AND UPPER(COALESCE(verdict, '')) = 'SUSPICIOUS' THEN 1 ELSE 0 END) AS suspicious,
+                SUM(CASE WHEN status = 'completed' AND UPPER(COALESCE(verdict, '')) = 'LIKELY_SAFE' THEN 1 ELSE 0 END) AS likely_safe,
+                COUNT(DISTINCT sender_hash) AS unique_senders,
+                AVG(CASE WHEN status = 'completed' AND processing_ms > 0 THEN processing_ms END) AS avg_ms
+            FROM audit_log
+            WHERE created_at >= ?
+            """,
+            (cutoff,),
+        ) as cur:
+            row = await cur.fetchone()
+            if row is not None:
+                summary["total_jobs"] = int(row["total_jobs"] or 0)
+                summary["completed"] = int(row["completed"] or 0)
+                summary["failed"] = int(row["failed"] or 0)
+                summary["high_risk"] = int(row["high_risk"] or 0)
+                summary["suspicious"] = int(row["suspicious"] or 0)
+                summary["likely_safe"] = int(row["likely_safe"] or 0)
+                summary["unique_senders"] = int(row["unique_senders"] or 0)
+                summary["avg_processing_ms"] = int(round(float(row["avg_ms"] or 0)))
+
+        async with self.conn.execute(
+            "SELECT source, COUNT(*) AS cnt, MAX(updated_at) AS last_updated FROM threat_feed GROUP BY source"
+        ) as cur:
+            async for row in cur:
+                summary["feeds"][str(row["source"])] = {
+                    "count": int(row["cnt"] or 0),
+                    "updated_at": int(row["last_updated"] or 0),
+                }
+
+        return summary
+
+    async def mark_alert_sent_once(self, alert_key: str, ttl_seconds: int = 90000) -> bool:
+        """Atomically record an alert key if not already active; returns True only on first send."""
+        now = int(time.time())
+        expires_at = now + ttl_seconds
+        await self.conn.execute("BEGIN IMMEDIATE")
+        try:
+            async with self.conn.execute(
+                "SELECT expires_at FROM cache WHERE cache_key = ?",
+                (alert_key,),
+            ) as cur:
+                row = await cur.fetchone()
+                if row is not None and int(row["expires_at"]) > now:
+                    await self.conn.execute("ROLLBACK")
+                    return False
+
+            await self.conn.execute(
+                """
+                INSERT INTO cache (cache_key, value_json, expires_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(cache_key) DO UPDATE SET value_json = excluded.value_json, expires_at = excluded.expires_at
+                """,
+                (alert_key, "1", expires_at),
+            )
+            await self.conn.commit()
+            return True
+        except Exception:
+            await self.conn.execute("ROLLBACK")
+            raise
+
     async def cleanup_expired(self, audit_retention_days: int = 30) -> int:
         now = int(time.time())
         today = self._today_utc()

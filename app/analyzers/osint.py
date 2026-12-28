@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import csv
+import io
 import logging
 from typing import Any
 from urllib.parse import urlsplit
@@ -14,7 +16,7 @@ from app.storage import Storage
 logger = logging.getLogger("email_analyzer.osint")
 
 OPENPHISH_FEED_URL = "https://openphish.com/feed.txt"
-URLHAUS_FEED_URL = "https://urlhaus.abuse.ch/downloads/text_online/"
+URLHAUS_V2_EXPORT_TEMPLATE = "https://urlhaus-api.abuse.ch/v2/files/exports/{auth_key}/recent.csv"
 SAFE_BROWSING_URL = "https://safebrowsing.googleapis.com/v4/threatMatches:find"
 ABUSEIPDB_URL = "https://api.abuseipdb.com/api/v2/check"
 URLHAUS_API_URL = "https://urlhaus-api.abuse.ch/v1/url/"
@@ -52,25 +54,48 @@ async def sync_openphish_feed(storage: Storage) -> int:
         return 0
 
 
-async def sync_urlhaus_feed(storage: Storage) -> int:
-    """Download the URLhaus (abuse.ch, CC0) online malware URL feed into local SQLite."""
+def parse_urlhaus_csv(text: str) -> list[tuple[str, str]]:
+    """Parse URLhaus v2 CSV export rows into deduplicated (normalized_url, host) pairs."""
+    seen: set[str] = set()
+    entries: list[tuple[str, str]] = []
+    data_lines = [
+        line for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#")
+    ]
+    for row in csv.reader(io.StringIO("\n".join(data_lines))):
+        if not row:
+            continue
+        candidate = ""
+        if len(row) >= 3:
+            candidate = row[2].strip()
+        elif len(row) == 1 and row[0].strip().startswith(("http://", "https://")):
+            candidate = row[0].strip()
+        if not candidate.startswith(("http://", "https://")):
+            continue
+        norm_url, host = _normalize_url(candidate)
+        if host and norm_url not in seen:
+            seen.add(norm_url)
+            entries.append((norm_url, host))
+    return entries
+
+
+async def sync_urlhaus_feed(storage: Storage, auth_key: str = "") -> int:
+    """Download the URLhaus (abuse.ch, CC0) v2 CSV feed using a free Auth-Key."""
+    key = (auth_key or "").strip()
+    if not key:
+        logger.info("URLHAUS_AUTH_KEY not set; skipping URLhaus v2 feed sync.")
+        return 0
+
+    export_url = URLHAUS_V2_EXPORT_TEMPLATE.format(auth_key=key)
     try:
-        async with httpx.AsyncClient(timeout=20.0, follow_redirects=True) as client:
-            resp = await client.get(URLHAUS_FEED_URL)
+        async with httpx.AsyncClient(timeout=25.0, follow_redirects=True) as client:
+            resp = await client.get(export_url)
             if resp.status_code != 200:
-                logger.warning("URLhaus feed returned HTTP %d", resp.status_code)
+                logger.warning("URLhaus v2 feed returned HTTP %d", resp.status_code)
                 return 0
-            entries: list[tuple[str, str]] = []
-            for line in resp.text.splitlines():
-                line = line.strip()
-                if not line or line.startswith("#"):
-                    continue
-                norm_url, host = _normalize_url(line)
-                if host:
-                    entries.append((norm_url, host))
+            entries = parse_urlhaus_csv(resp.text)
             return await storage.replace_feed("urlhaus", entries)
     except Exception as exc:
-        logger.warning("Failed to sync URLhaus feed: %s", exc)
+        logger.warning("Failed to sync URLhaus v2 feed: %s", type(exc).__name__)
         return 0
 
 

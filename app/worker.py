@@ -7,8 +7,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from arq import cron
+from arq import create_pool, cron
 from arq.connections import RedisSettings
+import httpx
 
 from app.analyzers.ai_analyst import run_ai_analysis
 from app.analyzers.email_parser import parse_email, prioritize_links
@@ -22,6 +23,12 @@ from app.analyzers.screenshot_client import capture_screenshots
 from app.analyzers.url_analyzer import analyze_url
 from app.config import get_settings
 from app.models import AnalysisReport, OSINTResult
+from app.reporting.discord_notifier import (
+    collect_system_metrics,
+    notify_email_failed,
+    notify_email_processed,
+    send_daily_health_summary,
+)
 from app.reporting.mailer import send_report_email
 from app.reporting.renderer import render_report_emails
 from app.security import hash_identifier
@@ -33,6 +40,7 @@ logging.basicConfig(
     level=getattr(logging, settings.log_level.upper(), logging.INFO),
     format="%(asctime)s %(levelname)s %(name)s %(message)s",
 )
+logging.getLogger("httpx").setLevel(logging.WARNING)
 logger = logging.getLogger("email_analyzer.worker")
 
 
@@ -236,6 +244,14 @@ async def analyze_email(
             risk_score=report.risk_score,
             processing_ms=report.processing_ms,
         )
+        daily_count = await storage.get_daily_global_count()
+        await notify_email_processed(
+            report=report,
+            sender_hash=sender_hash,
+            daily_count=daily_count,
+            max_global=settings.max_emails_global_per_day,
+            settings=settings,
+        )
         logger.info(
             "Completed job=%s verdict=%s score=%d ms=%d",
             job_id,
@@ -248,9 +264,15 @@ async def analyze_email(
             "verdict": report.verdict,
             "risk_score": report.risk_score,
         }
-    except Exception:
+    except Exception as exc:
         logger.exception("Failed processing job=%s", job_id)
         await storage.log_job(job_id=job_id, sender_hash=sender_hash, status="failed")
+        await notify_email_failed(
+            job_id=job_id,
+            sender_hash=sender_hash,
+            error_type=type(exc).__name__,
+            settings=settings,
+        )
         raise
     finally:
         # Always purge raw submitted email from disk after processing
@@ -263,7 +285,7 @@ async def analyze_email(
 async def sync_threat_feeds(ctx: dict[str, Any]) -> dict[str, int]:
     storage: Storage = ctx["storage"]
     openphish_count = await sync_openphish_feed(storage)
-    urlhaus_count = await sync_urlhaus_feed(storage)
+    urlhaus_count = await sync_urlhaus_feed(storage, auth_key=settings.urlhaus_auth_key)
     logger.info("Synced feeds: openphish=%d urlhaus=%d", openphish_count, urlhaus_count)
     return {"openphish": openphish_count, "urlhaus": urlhaus_count}
 
@@ -285,6 +307,56 @@ async def cleanup_job(ctx: dict[str, Any]) -> dict[str, int]:
 
     logger.info("Cleanup complete: cache_deleted=%d spool_removed=%d", deleted_cache, removed_spool)
     return {"cache_deleted": deleted_cache, "spool_removed": removed_spool}
+
+
+async def daily_health_summary_job(ctx: dict[str, Any]) -> dict[str, Any]:
+    """Probe internal services, gather anonymized 24h metrics, and send Discord summary."""
+    storage: Storage = ctx["storage"]
+    services = {"api": False, "renderer": False, "redis": False}
+
+    async with httpx.AsyncClient(timeout=3.0) as client:
+        try:
+            r = await client.get(f"{settings.api_internal_url.rstrip('/')}/health")
+            services["api"] = r.status_code == 200
+        except Exception:
+            services["api"] = False
+
+        try:
+            r = await client.get(f"{settings.renderer_url.rstrip('/')}/health")
+            services["renderer"] = r.status_code == 200
+        except Exception:
+            services["renderer"] = False
+
+    redis_conn = ctx.get("redis")
+    owns_redis = False
+    try:
+        if redis_conn is None:
+            redis_conn = await create_pool(RedisSettings.from_dsn(settings.redis_url))
+            owns_redis = True
+        services["redis"] = bool(await redis_conn.ping())
+    except Exception:
+        services["redis"] = False
+    finally:
+        if owns_redis and redis_conn is not None:
+            await redis_conn.close()
+
+    health_data = {
+        "services": services,
+        "daily": await storage.get_daily_summary_stats(hours=24),
+        "totals": await storage.get_public_stats(),
+        "daily_count": await storage.get_daily_global_count(),
+        "max_global": settings.max_emails_global_per_day,
+        "urlhaus_configured": bool(settings.urlhaus_auth_key.strip()),
+        "metrics": collect_system_metrics(
+            data_dir=settings.data_dir,
+            db_path=settings.db_path,
+            spool_dir=settings.spool_dir,
+        ),
+    }
+
+    sent = await send_daily_health_summary(health_data, settings)
+    logger.info("Daily health summary sent=%s services=%s", sent, services)
+    return {"sent": sent, "services": services}
 
 
 async def on_startup(ctx: dict[str, Any]) -> None:
@@ -310,10 +382,11 @@ async def on_shutdown(ctx: dict[str, Any]) -> None:
 
 
 class WorkerSettings:
-    functions = [analyze_email, sync_threat_feeds, cleanup_job]
+    functions = [analyze_email, sync_threat_feeds, cleanup_job, daily_health_summary_job]
     cron_jobs = [
         cron(sync_threat_feeds, hour={0, 6, 12, 18}, minute=15),
         cron(cleanup_job, minute=30),
+        cron(daily_health_summary_job, hour={settings.discord_summary_hour_utc}, minute=0),
     ]
     on_startup = on_startup
     on_shutdown = on_shutdown

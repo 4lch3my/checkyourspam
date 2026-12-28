@@ -14,6 +14,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 from app.config import get_settings
+from app.reporting.discord_notifier import notify_quota_alert
 from app.security import (
     check_submitter_authentication,
     hash_identifier,
@@ -31,6 +32,7 @@ logging.basicConfig(
     level=getattr(logging, settings.log_level.upper(), logging.INFO),
     format="%(asctime)s %(levelname)s %(name)s %(message)s",
 )
+logging.getLogger("httpx").setLevel(logging.WARNING)
 logger = logging.getLogger("email_analyzer.api")
 
 
@@ -201,13 +203,53 @@ async def ingest_email(request: Request) -> JSONResponse:
         max_per_sender=settings.max_emails_per_sender_per_day,
         max_global=settings.max_emails_global_per_day,
     )
+    today_utc = Storage._today_utc()
     if not allowed:
         logger.info("Rate limited email (reason=%s sender_hash=%s)", quota_reason, sender_hash[:12])
+        if quota_reason == "global_daily_quota_exceeded":
+            if await storage.mark_alert_sent_once(f"discord:quota:global:100:{today_utc}"):
+                await notify_quota_alert(
+                    "global_limit",
+                    settings.max_emails_global_per_day,
+                    settings.max_emails_global_per_day,
+                    settings,
+                )
+        elif quota_reason == "sender_daily_quota_exceeded":
+            if await storage.mark_alert_sent_once(f"discord:quota:sender:{sender_hash[:12]}:{today_utc}"):
+                await notify_quota_alert(
+                    "sender_limit",
+                    settings.max_emails_per_sender_per_day,
+                    settings.max_emails_per_sender_per_day,
+                    settings,
+                    sender_hash=sender_hash,
+                )
         # Return 200 so Cloudflare Worker does not treat quota limits as transient errors
         return JSONResponse(
             status_code=200,
             content={"status": "rate_limited", "reason": quota_reason},
         )
+
+    if settings.discord_webhook_url:
+        daily_count = await storage.get_daily_global_count()
+        warn_threshold = max(
+            1, (settings.max_emails_global_per_day * settings.discord_quota_warn_percent + 99) // 100
+        )
+        if daily_count >= settings.max_emails_global_per_day:
+            if await storage.mark_alert_sent_once(f"discord:quota:global:100:{today_utc}"):
+                await notify_quota_alert(
+                    "global_limit",
+                    daily_count,
+                    settings.max_emails_global_per_day,
+                    settings,
+                )
+        elif daily_count >= warn_threshold:
+            if await storage.mark_alert_sent_once(f"discord:quota:global:warn:{today_utc}"):
+                await notify_quota_alert(
+                    "global_warning",
+                    daily_count,
+                    settings.max_emails_global_per_day,
+                    settings,
+                )
 
     job_id = uuid.uuid4().hex
     spool_path = settings.spool_dir / f"{job_id}.eml"

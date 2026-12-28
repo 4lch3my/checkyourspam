@@ -76,7 +76,15 @@ class Settings(BaseSettings):
     # Paths & queue
     data_dir: Path = Field(default=Path("/data"))
     redis_url: str = Field(default="redis://redis:6379/0")
+    api_internal_url: str = Field(default="http://api:8000")
     log_level: str = Field(default="INFO")
+
+    # Optional Discord monitoring webhooks (zero PII)
+    discord_webhook_url: str = Field(default="")
+    discord_health_webhook_url: str = Field(default="")
+    discord_notify_on_email: bool = Field(default=True)
+    discord_quota_warn_percent: int = Field(default=80)
+    discord_summary_hour_utc: int = Field(default=8)
 
     @property
     def max_email_size_bytes(self) -> int:
