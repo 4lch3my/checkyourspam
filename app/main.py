@@ -18,6 +18,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 
+from app.analyzers.kasm_client import launch_kasm_browser
 from app.config import get_settings
 from app.models import LinkCheckRequest
 from app.reporting.discord_notifier import notify_quota_alert
@@ -212,6 +213,8 @@ async def link_check_config() -> JSONResponse:
             "turnstile_site_key": settings.turnstile_site_key.strip() if turnstile_on else "",
             "max_per_ip_per_day": settings.link_check_max_per_ip_per_day,
             "max_global_per_day": settings.link_check_max_global_per_day,
+            "kasm_enabled": settings.kasm_enabled,
+            "kasm_max_slots": len(settings.kasm_slot_user_id_list),
         },
         headers={"Cache-Control": "no-store"},
     )
@@ -305,11 +308,25 @@ async def submit_link_check(payload: LinkCheckRequest, request: Request) -> JSON
         try:
             cached_report = json.loads(cached_raw)
             cached_report["cached"] = True
+            cached_job_id = str(cached_report.get("job_id") or "")
+            if _JOB_ID_RE.match(cached_job_id):
+                await redis_pool.set(
+                    f"linkjob:{cached_job_id}",
+                    json.dumps(
+                        {
+                            "status": "completed",
+                            "stage": "completed",
+                            "stage_label": "Analysis complete",
+                            "report": cached_report,
+                        }
+                    ),
+                    ex=settings.link_check_result_ttl_seconds,
+                )
             return JSONResponse(
                 status_code=200,
                 content={
                     "status": "completed",
-                    "job_id": cached_report.get("job_id", ""),
+                    "job_id": cached_job_id,
                     "cached": True,
                     "report": cached_report,
                 },
@@ -369,6 +386,120 @@ async def get_link_check_status(job_id: str, request: Request) -> JSONResponse:
     return JSONResponse(
         status_code=200,
         content=json.loads(raw_state),
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@app.post("/api/link-check/{job_id}/browse")
+async def launch_manual_browser(job_id: str, request: Request) -> JSONResponse:
+    if not settings.kasm_enabled:
+        return JSONResponse(
+            status_code=503,
+            content={
+                "status": "disabled",
+                "error": "Manual isolated browsing is not configured right now.",
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    if not _JOB_ID_RE.match(job_id):
+        return JSONResponse(
+            status_code=400,
+            content={"status": "invalid", "error": "Invalid job ID."},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    redis_pool: ArqRedis = request.app.state.redis
+    raw_state = await redis_pool.get(f"linkjob:{job_id}")
+    if not raw_state:
+        return JSONResponse(
+            status_code=404,
+            content={
+                "status": "not_found",
+                "error": "This scan report has expired. Please run a fresh link check first.",
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    if isinstance(raw_state, (bytes, bytearray)):
+        raw_state = raw_state.decode("utf-8")
+
+    try:
+        state = json.loads(raw_state)
+    except Exception:
+        return JSONResponse(
+            status_code=404,
+            content={
+                "status": "not_found",
+                "error": "This scan report has expired. Please run a fresh link check first.",
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    if state.get("status") != "completed" or not isinstance(state.get("report"), dict):
+        return JSONResponse(
+            status_code=404,
+            content={
+                "status": "not_found",
+                "error": "This scan report is not ready yet or has expired.",
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    ua = state["report"].get("url_analysis") or {}
+    target_url = str(ua.get("final_url") or ua.get("original_url") or "").strip()
+    ok, _ips, reason = await asyncio.to_thread(validate_url_ssrf, target_url)
+    if not ok:
+        return JSONResponse(
+            status_code=400,
+            content={"status": "invalid", "error": _ssrf_error_message(reason)},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    client_ip = _extract_client_ip(request)
+    ip_hash = hash_identifier(client_ip)
+    storage: Storage = request.app.state.storage
+    allowed, quota_reason = await storage.check_and_increment_kasm_quota(
+        ip_hash=ip_hash,
+        max_per_ip=settings.kasm_max_sessions_per_ip_per_day,
+        max_global=settings.kasm_max_sessions_global_per_day,
+    )
+    if not allowed:
+        if quota_reason == "kasm_global_daily_quota_exceeded":
+            msg = "Daily isolated browser session capacity has been reached. Please try again tomorrow (00:00 UTC)."
+        else:
+            msg = f"You have reached today's limit of {settings.kasm_max_sessions_per_ip_per_day} isolated browser sessions."
+        return JSONResponse(
+            status_code=429,
+            content={"status": "rate_limited", "error": msg},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    result = await launch_kasm_browser(target_url, settings)
+    if result.busy:
+        return JSONResponse(
+            status_code=429,
+            content={"status": "busy", "busy": True, "error": result.error},
+            headers={"Cache-Control": "no-store"},
+        )
+    if not result.ok:
+        return JSONResponse(
+            status_code=502,
+            content={
+                "status": "error",
+                "error": "Could not start the isolated browser right now. Please try again shortly.",
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    logger.info("Launched Kasm session for job=%s ip_hash=%s", job_id[:8], ip_hash[:12])
+    return JSONResponse(
+        status_code=200,
+        content={
+            "status": "ready",
+            "url": result.url,
+            "kasm_id": result.kasm_id,
+        },
         headers={"Cache-Control": "no-store"},
     )
 

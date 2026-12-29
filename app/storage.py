@@ -181,6 +181,55 @@ class Storage:
             await self.conn.execute("ROLLBACK")
             raise
 
+    async def check_and_increment_kasm_quota(
+        self, ip_hash: str, max_per_ip: int, max_global: int
+    ) -> tuple[bool, str]:
+        """Atomically check and increment daily global and per-IP quotas for Kasm browser sessions."""
+        today = self._today_utc()
+        global_bucket = "kasm:global:daily"
+        ip_bucket = f"kasm:ip:{ip_hash}"
+
+        await self.conn.execute("BEGIN IMMEDIATE")
+        try:
+            async def _get_count(bucket: str) -> int:
+                async with self.conn.execute(
+                    "SELECT count, reset_date FROM rate_limits WHERE bucket = ?",
+                    (bucket,),
+                ) as cur:
+                    row = await cur.fetchone()
+                    if row is None or row["reset_date"] != today:
+                        return 0
+                    return int(row["count"])
+
+            global_count = await _get_count(global_bucket)
+            if global_count >= max_global:
+                await self.conn.execute("ROLLBACK")
+                return False, "kasm_global_daily_quota_exceeded"
+
+            ip_count = await _get_count(ip_bucket)
+            if ip_count >= max_per_ip:
+                await self.conn.execute("ROLLBACK")
+                return False, "kasm_ip_daily_quota_exceeded"
+
+            for bucket, new_count in (
+                (global_bucket, global_count + 1),
+                (ip_bucket, ip_count + 1),
+            ):
+                await self.conn.execute(
+                    """
+                    INSERT INTO rate_limits (bucket, count, reset_date)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT(bucket) DO UPDATE SET count = excluded.count, reset_date = excluded.reset_date
+                    """,
+                    (bucket, new_count, today),
+                )
+
+            await self.conn.commit()
+            return True, "ok"
+        except Exception:
+            await self.conn.execute("ROLLBACK")
+            raise
+
     async def get_cache(self, key: str) -> Any | None:
         now = int(time.time())
         async with self.conn.execute(

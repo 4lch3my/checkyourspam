@@ -308,3 +308,197 @@ async def test_api_link_check_cors_ssrf_config_and_turnstile(tmp_path: Path) -> 
                 assert blocked.status_code == 403
 
     await storage.close()
+
+
+async def test_kasm_client_slot_selection_and_busy() -> None:
+    from app.analyzers.kasm_client import launch_kasm_browser
+    from app.config import Settings
+
+    cfg = Settings(
+        kasm_host="https://kasm.example.test",
+        kasm_api_key="key123",
+        kasm_api_key_secret="sec456",
+        kasm_firefox_image_id="img-firefox",
+        kasm_slot_user_ids="slot-1,slot-2",
+    )
+
+    calls: list[tuple[str, dict]] = []
+
+    class _MockResp:
+        def __init__(self, status_code: int, payload: dict) -> None:
+            self.status_code = status_code
+            self._payload = payload
+
+        def json(self) -> dict:
+            return self._payload
+
+    class _MockClient:
+        def __init__(self, responses: list[_MockResp]) -> None:
+            self._responses = responses
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        async def post(self, url: str, json: dict) -> _MockResp:
+            calls.append((url, json))
+            return self._responses.pop(0)
+
+    # Slot 1 busy -> selects slot 2, logs out stale session, requests Firefox with LAUNCH_URL
+    responses_free = [
+        _MockResp(200, {"kasms": [{"user_id": "slot-1", "operational_status": "running"}]}),
+        _MockResp(200, {}),
+        _MockResp(200, {"kasm_id": "k-999", "kasm_url": "/#/kasm/k-999"}),
+    ]
+    with patch("app.analyzers.kasm_client.httpx.AsyncClient", return_value=_MockClient(responses_free)):
+        res = await launch_kasm_browser("https://example.com/check", cfg)
+
+    assert res.ok is True
+    assert res.busy is False
+    assert res.url == "https://kasm.example.test/#/kasm/k-999"
+    assert res.kasm_id == "k-999"
+    assert calls[1][0].endswith("/api/public/logout_user")
+    assert calls[1][1]["target_user"] == {"user_id": "slot-2"}
+    assert calls[2][0].endswith("/api/public/request_kasm")
+    assert calls[2][1]["user_id"] == "slot-2"
+    assert calls[2][1]["environment"] == {"LAUNCH_URL": "https://example.com/check"}
+
+    # Both slots busy -> returns busy=True without requesting a new container
+    calls.clear()
+    responses_busy = [
+        _MockResp(
+            200,
+            {
+                "kasms": [
+                    {"user_id": "slot-1", "operational_status": "running"},
+                    {"user_id": "slot-2", "operational_status": "starting"},
+                ]
+            },
+        ),
+    ]
+    with patch("app.analyzers.kasm_client.httpx.AsyncClient", return_value=_MockClient(responses_busy)):
+        res_busy = await launch_kasm_browser("https://example.com/check", cfg)
+
+    assert res_busy.ok is False
+    assert res_busy.busy is True
+    assert len(calls) == 1
+
+
+async def test_storage_kasm_quota_isolation(tmp_path: Path) -> None:
+    storage = Storage(tmp_path / "kasm_iso.db")
+    await storage.init()
+    try:
+        ok, reason = await storage.check_and_increment_kasm_quota("ip1", max_per_ip=1, max_global=5)
+        assert ok is True and reason == "ok"
+        assert await storage.get_daily_global_count() == 0
+        assert await storage.get_daily_link_global_count() == 0
+
+        blocked, reason = await storage.check_and_increment_kasm_quota("ip1", max_per_ip=1, max_global=5)
+        assert blocked is False and reason == "kasm_ip_daily_quota_exceeded"
+    finally:
+        await storage.close()
+
+
+async def test_api_link_check_browse_endpoint(tmp_path: Path) -> None:
+    from app.analyzers.kasm_client import KasmSessionResult
+    from app.config import Settings
+
+    fake_redis = _FakeRedis()
+    storage = Storage(tmp_path / "browse.db")
+    await storage.init()
+
+    completed_job_id = "a" * 32
+    fake_redis.store[f"linkjob:{completed_job_id}"] = json.dumps(
+        {
+            "status": "completed",
+            "stage": "completed",
+            "report": {
+                "job_id": completed_job_id,
+                "url_analysis": {
+                    "original_url": "https://example.com",
+                    "final_url": "https://example.com/landing",
+                },
+            },
+        }
+    )
+
+    kasm_on = Settings(
+        kasm_host="https://kasm.example.test",
+        kasm_api_key="k",
+        kasm_api_key_secret="s",
+        kasm_firefox_image_id="img",
+        kasm_slot_user_ids="u1,u2",
+    )
+    kasm_off = Settings(
+        kasm_host="",
+        kasm_api_key="",
+        kasm_api_key_secret="",
+        kasm_firefox_image_id="",
+        kasm_slot_user_ids="",
+    )
+
+    with patch("app.main.create_pool", new=AsyncMock(return_value=fake_redis)):
+        with TestClient(app) as client:
+            app.state.storage = storage
+            app.state.redis = fake_redis
+
+            # Disabled -> 503 and config reports kasm_enabled=False
+            with patch("app.main.settings", kasm_off):
+                cfg = client.get("/api/link-check/config")
+                assert cfg.json()["kasm_enabled"] is False
+                disabled = client.post(f"/api/link-check/{completed_job_id}/browse")
+                assert disabled.status_code == 503
+
+            # Enabled -> config reflects slots, missing job -> 404, valid job -> 200, busy -> 429
+            with patch("app.main.settings", kasm_on):
+                cfg_on = client.get(
+                    "/api/link-check/config",
+                    headers={"Origin": "https://checkyourspam.online"},
+                )
+                assert cfg_on.json()["kasm_enabled"] is True
+                assert cfg_on.json()["kasm_max_slots"] == 2
+
+                missing = client.post(f"/api/link-check/{'b' * 32}/browse")
+                assert missing.status_code == 404
+
+                with (
+                    patch("app.main.validate_url_ssrf", return_value=(True, ["93.184.216.34"], "ok")),
+                    patch(
+                        "app.main.launch_kasm_browser",
+                        new=AsyncMock(
+                            return_value=KasmSessionResult(
+                                ok=True,
+                                url="https://kasm.example.test/#/kasm/abc",
+                                kasm_id="abc",
+                            )
+                        ),
+                    ),
+                ):
+                    ok_resp = client.post(
+                        f"/api/link-check/{completed_job_id}/browse",
+                        headers={"Origin": "https://checkyourspam.online"},
+                    )
+                assert ok_resp.status_code == 200
+                assert ok_resp.headers.get("access-control-allow-origin") == "https://checkyourspam.online"
+                assert ok_resp.json()["url"] == "https://kasm.example.test/#/kasm/abc"
+
+                with (
+                    patch("app.main.validate_url_ssrf", return_value=(True, ["93.184.216.34"], "ok")),
+                    patch(
+                        "app.main.launch_kasm_browser",
+                        new=AsyncMock(
+                            return_value=KasmSessionResult(
+                                ok=False,
+                                busy=True,
+                                error="All 2 isolated browser sessions are currently in use.",
+                            )
+                        ),
+                    ),
+                ):
+                    busy_resp = client.post(f"/api/link-check/{completed_job_id}/browse")
+                assert busy_resp.status_code == 429
+                assert busy_resp.json()["busy"] is True
+
+    await storage.close()

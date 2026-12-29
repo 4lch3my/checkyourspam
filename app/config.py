@@ -98,6 +98,30 @@ class Settings(BaseSettings):
     turnstile_site_key: str = Field(default="")
     turnstile_secret_key: str = Field(default="")
 
+    # Optional Kasm Workspaces isolated browser sandbox (CheckYourLink)
+    kasm_host: str = Field(default="")
+    kasm_api_key: str = Field(default="")
+    kasm_api_key_secret: str = Field(default="")
+    kasm_firefox_image_id: str = Field(default="")
+    kasm_slot_user_ids: str = Field(default="")
+    kasm_max_sessions_per_ip_per_day: int = Field(default=5)
+    kasm_max_sessions_global_per_day: int = Field(default=60)
+    kasm_request_timeout_seconds: float = Field(default=20.0)
+
+    @property
+    def kasm_slot_user_id_list(self) -> list[str]:
+        return [u.strip() for u in self.kasm_slot_user_ids.split(",") if u.strip()]
+
+    @property
+    def kasm_enabled(self) -> bool:
+        return bool(
+            self.kasm_host.strip()
+            and self.kasm_api_key.strip()
+            and self.kasm_api_key_secret.strip()
+            and self.kasm_firefox_image_id.strip()
+            and self.kasm_slot_user_id_list
+        )
+
     @property
     def link_check_cors_origins(self) -> list[str]:
         return [o.strip() for o in self.link_check_allowed_origins.split(",") if o.strip()]
