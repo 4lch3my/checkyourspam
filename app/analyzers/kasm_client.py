@@ -23,6 +23,10 @@ class KasmSessionResult:
     error: str = ""
 
 
+def _norm_uuid(value: str) -> str:
+    return (value or "").strip().replace("-", "").lower()
+
+
 def _build_full_kasm_url(kasm_host: str, kasm_url: str) -> str:
     raw = (kasm_url or "").strip()
     if not raw:
@@ -61,12 +65,15 @@ async def launch_kasm_browser(target_url: str, settings: Settings) -> KasmSessio
 
                 kasms = list_resp.json().get("kasms") or []
                 busy_users = {
-                    str(k.get("user_id") or "")
+                    _norm_uuid(str(k.get("user_id") or ""))
                     for k in kasms
                     if str(k.get("operational_status") or "").lower() in _ACTIVE_STATUSES
                 }
 
-                free_user_id = next((uid for uid in slots if uid not in busy_users), None)
+                free_user_id = next(
+                    (_norm_uuid(uid) for uid in slots if _norm_uuid(uid) not in busy_users),
+                    None,
+                )
                 if not free_user_id:
                     return KasmSessionResult(
                         ok=False,
@@ -113,7 +120,8 @@ async def launch_kasm_browser(target_url: str, settings: Settings) -> KasmSessio
 
                 data = req_resp.json()
                 if data.get("error_message"):
-                    logger.warning("Kasm request_kasm returned error_message")
+                    err_msg = str(data.get("error_message"))[:200]
+                    logger.warning("Kasm request_kasm returned error_message: %s", err_msg)
                     return KasmSessionResult(ok=False, error="kasm_launch_rejected")
 
                 full_url = _build_full_kasm_url(base, str(data.get("kasm_url") or ""))

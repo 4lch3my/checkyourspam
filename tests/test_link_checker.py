@@ -314,12 +314,17 @@ async def test_kasm_client_slot_selection_and_busy() -> None:
     from app.analyzers.kasm_client import launch_kasm_browser
     from app.config import Settings
 
+    slot1_hyphen = "11111111-1111-1111-1111-111111111111"
+    slot1_dashless = "11111111111111111111111111111111"
+    slot2_hyphen = "22222222-2222-2222-2222-222222222222"
+    slot2_dashless = "22222222222222222222222222222222"
+
     cfg = Settings(
         kasm_host="https://kasm.example.test",
         kasm_api_key="key123",
         kasm_api_key_secret="sec456",
         kasm_firefox_image_id="img-firefox",
-        kasm_slot_user_ids="slot-1,slot-2",
+        kasm_slot_user_ids=f"{slot1_hyphen},{slot2_hyphen}",
     )
 
     calls: list[tuple[str, dict]] = []
@@ -346,9 +351,9 @@ async def test_kasm_client_slot_selection_and_busy() -> None:
             calls.append((url, json))
             return self._responses.pop(0)
 
-    # Slot 1 busy -> selects slot 2, logs out stale session, requests Firefox with LAUNCH_URL
+    # Slot 1 busy (dashless user_id returned by get_kasms) -> selects slot 2 (normalized dashless)
     responses_free = [
-        _MockResp(200, {"kasms": [{"user_id": "slot-1", "operational_status": "running"}]}),
+        _MockResp(200, {"kasms": [{"user_id": slot1_dashless, "operational_status": "running"}]}),
         _MockResp(200, {}),
         _MockResp(200, {"kasm_id": "k-999", "kasm_url": "/#/kasm/k-999"}),
     ]
@@ -360,9 +365,9 @@ async def test_kasm_client_slot_selection_and_busy() -> None:
     assert res.url == "https://kasm.example.test/#/kasm/k-999"
     assert res.kasm_id == "k-999"
     assert calls[1][0].endswith("/api/public/logout_user")
-    assert calls[1][1]["target_user"] == {"user_id": "slot-2"}
+    assert calls[1][1]["target_user"] == {"user_id": slot2_dashless}
     assert calls[2][0].endswith("/api/public/request_kasm")
-    assert calls[2][1]["user_id"] == "slot-2"
+    assert calls[2][1]["user_id"] == slot2_dashless
     assert calls[2][1]["environment"] == {"LAUNCH_URL": "https://example.com/check"}
 
     # Both slots busy -> returns busy=True without requesting a new container
@@ -372,8 +377,8 @@ async def test_kasm_client_slot_selection_and_busy() -> None:
             200,
             {
                 "kasms": [
-                    {"user_id": "slot-1", "operational_status": "running"},
-                    {"user_id": "slot-2", "operational_status": "starting"},
+                    {"user_id": slot1_dashless, "operational_status": "running"},
+                    {"user_id": slot2_dashless, "operational_status": "starting"},
                 ]
             },
         ),
