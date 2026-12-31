@@ -43,7 +43,7 @@ async def send_discord_embed(webhook_url: str, embed: dict[str, Any]) -> bool:
         return False
 
     payload = {
-        "username": "CheckYourSpam Monitor",
+        "username": "checkyourSPAM Monitor",
         "embeds": [embed],
     }
     try:
@@ -140,7 +140,7 @@ def build_link_processed_embed(
             {"name": "Speed", "value": f"{speed_s:.1f}s", "inline": True},
             {"name": "Link Quota", "value": f"{daily_count} / {max_global}", "inline": True},
         ],
-        "footer": {"text": "checkyourlink · no URL or PII logged"},
+        "footer": {"text": "checkyourLINK · no URL or PII logged"},
         "timestamp": _utc_iso(),
     }
 

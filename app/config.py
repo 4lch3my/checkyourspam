@@ -23,7 +23,7 @@ class Settings(BaseSettings):
     # Outbound email (Resend)
     resend_api_key: str = Field(default="")
     reply_from_address: str = Field(
-        default="CheckYourSpam <reports@reply.checkyourspam.online>"
+        default="checkyourSPAM <reports@reply.checkyourspam.online>"
     )
 
     # Isolated Playwright renderer

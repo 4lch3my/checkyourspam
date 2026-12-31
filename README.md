@@ -1,4 +1,4 @@
-# CheckYourSpam Email Analyzer (`checkyourspam.online`)
+# checkyourSPAM Email Analyzer (`checkyourspam.online`)
 
 A source-available, self-hosted, **free, non-commercial** email scam & phishing analyzer. Anyone can forward a suspicious email (regular forward, or **as an `.eml` attachment** for full original header checks) to **`check@checkyourspam.online`** and receive a dual-audience, light-theme safety report in their inbox:
 

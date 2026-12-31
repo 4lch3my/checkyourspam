@@ -78,7 +78,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(
-    title="CheckYourSpam Email Analyzer API",
+    title="checkyourSPAM Email Analyzer API",
     version="0.1.0",
     lifespan=lifespan,
     docs_url=None,
@@ -158,10 +158,14 @@ def _ssrf_error_message(reason: str) -> str:
 FAVICON_SVG = (
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
     '<rect width="64" height="64" rx="14" fill="#08090c"/>'
-    '<path d="M32 12L16 19v13c0 10.2 6.8 18.8 16 21 9.2-2.2 16-10.8 16-21V19L32 12z" '
-    'fill="#11131a" stroke="#f4f4f5" stroke-width="2.5" stroke-linejoin="round"/>'
-    '<path d="M25 32.5l4.8 4.8 9.7-10.3" fill="none" stroke="#10b981" '
-    'stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>'
+    '<rect x="2" y="2" width="60" height="60" rx="12" fill="none" stroke="#ffffff" stroke-opacity="0.08" stroke-width="1.5"/>'
+    '<rect x="10" y="14" width="40" height="30" rx="4" fill="#11131a"/>'
+    '<path d="M12.5 41.5L23.5 30.5M47.5 41.5L36.5 30.5" fill="none" stroke="#a1a1aa" stroke-opacity="0.55" stroke-width="2.2" stroke-linecap="round"/>'
+    '<path d="M12 16.5L30 30.5L48 16.5" fill="none" stroke="#f4f4f5" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>'
+    '<rect x="10" y="14" width="40" height="30" rx="4" fill="none" stroke="#f4f4f5" stroke-width="3.2" stroke-linejoin="round"/>'
+    '<path d="M45 31.2L32.4 36.4v9.3c0 7.4 5.3 13.7 12.6 15.4 7.3-1.7 12.6-8 12.6-15.4v-9.3L45 31.2z" fill="#08090c"/>'
+    '<path d="M45 33L34 37.5v8.2c0 6.5 4.7 12.1 11 13.6 6.3-1.5 11-7.1 11-13.6v-8.2L45 33z" fill="#08090c" stroke="#10b981" stroke-width="2.6" stroke-linejoin="round"/>'
+    '<path d="M40.3 45.8l3.2 3.2 6.3-6.7" fill="none" stroke="#10b981" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>'
     '</svg>'
 )
 
